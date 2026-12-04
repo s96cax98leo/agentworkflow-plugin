@@ -2,6 +2,17 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.6] - 2026-12-04
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+
+### 變更
+
+- workflow 的名稱改成「動詞＋需求標題」（例：「規劃 示範客戶 ACME 匯出報表」），在 workflow 清單上看得出每支在做什麼；讀不到需求標題時照舊用 epic 或 run 名稱。
+- `awf --version` 顯示的版本號和 plugin 版本一致。
+
 ## [1.2.5] - 2026-12-04
 
 第一個公開版本。
