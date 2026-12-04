@@ -1,0 +1,29 @@
+AgentWorkFlow awf 執行檔授權（AWF Binary License）
+
+Copyright (c) 2026 s96cax98leo. 保留所有權利。
+
+適用範圍：plugin/bin/ 底下的 awf 執行檔（awf-darwin-arm64 等，以下稱「本執行檔」）。
+plugin 的其他檔案（agents、skills、commands、hooks 設定、workflow 範本、scaffold、文件）
+另依 LICENSE（MIT）授權，不受本授權限制。
+
+1. 使用許可：在遵守本授權的前提下，你可以免費在任何數量的電腦上執行本執行檔，
+   用於個人或商業用途，包括搭配 AgentWorkFlow plugin 處理你自己或你客戶的專案。
+2. 散佈：你只能透過本 repo 或 Claude Code 的 plugin 安裝機制取得與更新本執行檔。
+   未經書面同意，不得另行散佈、出售、出租、轉授權本執行檔，或把它包進其他產品發佈。
+3. 改作：不得修改、反組譯、反編譯或還原工程本執行檔，也不得以它為基礎製作衍生作品；
+   但適用法律明文允許、且無法以契約排除的範圍除外。
+4. 不提供原始碼：本授權不包含取得原始碼的權利。
+5. 不擔保：本執行檔依「現狀」提供，不附任何明示或默示的擔保，包括適售性、
+   特定用途適用性與不侵權。作者對因使用或無法使用本執行檔而生的任何損害不負責任。
+6. 終止：違反本授權時，你的使用許可自動終止，應停止使用並刪除本執行檔。
+
+---
+
+AWF Binary License (English summary)
+
+You may run the awf binaries in plugin/bin/ free of charge for personal or commercial use.
+You may not redistribute, sell, sublicense, modify, reverse engineer, decompile, or
+disassemble them, except where applicable law expressly permits it. No source code is
+provided. The binaries are provided "as is", without warranty of any kind. All other
+files in this repository are licensed under the MIT License (see LICENSE).
+In case of conflict, the Traditional Chinese text above prevails.

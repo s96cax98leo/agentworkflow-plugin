@@ -1,0 +1,44 @@
+{
+  "$id": "criteria",
+  "title": "逐條驗收結果（verifier、自我驗收共用）",
+  "type": "object",
+  "required": ["commit", "scope_covered", "scope_skipped", "criteria"],
+  "properties": {
+    "commit": {"type": "string", "description": "驗證當下的 HEAD；非 git 產出寫 n/a"},
+    "scope_covered": {"type": "string"},
+    "scope_skipped": {"type": "string", "description": "沒驗的與原因；沒有寫 none"},
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "criterion", "command", "result", "evidence"],
+        "properties": {
+          "id": {"type": "string"},
+          "criterion": {"type": "string"},
+          "command": {"type": "string"},
+          "result": {"type": "string", "enum": ["pass", "fail", "not_verifiable"]},
+          "evidence": {"type": "string"},
+          "repro": {"type": "string", "description": "fail 時：重現步驟／預期／實際／環境"},
+          "reuse_prior": {"type": "boolean", "description": "verifier 表明這條想沿用上一輪的證據（只是聲明；有效與否由 awf done 依宣告路徑與兩棵樹的差異判定）"},
+          "evidence_commit": {"type": "string", "description": "證據對應的 commit；只由 awf done 寫，agent 自填與直接存檔一律拿掉"},
+          "evidence_tree": {"type": "string", "description": "證據對應的樹（git rev-parse <commit>^{tree}）；只由 awf done 寫，agent 自填與直接存檔一律拿掉"},
+          "not_verified": {"type": "object", "required": ["reason"], "description": "沿用無效時由 awf done 寫的降級標記（result 不改）；agent 自填與直接存檔一律拿掉", "properties": {"reason": {"type": "string", "enum": ["no_declared_paths", "outside_declared", "no_prior_evidence", "prior_untrusted", "result_changed", "tree_unavailable", "diff_failed"]}, "files": {"type": "array", "items": {"type": "string"}}, "omitted": {"type": "integer", "minimum": 0}}}
+        }
+      }
+    },
+    "anti_cheat": {
+      "type": "array",
+      "items": {
+        "type": ["string", "object"],
+        "required": ["kind"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["finding", "clean"], "description": "物件條目才有；字串條目（舊格式）一律當發現"},
+          "where": {"type": "string", "description": "finding：file:line；clean 不可帶"},
+          "note": {"type": "string", "description": "finding：發現內容；clean：檢查了什麼"}
+        }
+      },
+      "description": "反作弊檢查：發現用 {kind: finding, where, note}（舊格式字串也算發現）；檢查過沒問題用 {kind: clean, note}；沒有條目就空陣列"
+    }
+  }
+}
