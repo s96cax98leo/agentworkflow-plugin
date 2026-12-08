@@ -287,6 +287,8 @@ export default [
         ...(/awf spec validate --root \S+\/openspec --change demo-999-sample/.test(d) ? [] : ['design 派工單沒帶 awf spec validate']),
         ...(/openspec\/changes\/demo-999-sample\/design\.md/.test(d) && /openspec\/changes\/demo-999-sample\/tasks\.md/.test(d) ? [] : ['design 派工單沒要求變更的 design.md 與 tasks.md']),
         ...(/對到的穩定 id/.test(d) ? [] : ['design 派工單沒要求 spec 的驗收條件註明穩定 id']),
+        ...(/描述句一定要含 SHALL 或 MUST/.test(d) && /openspec validate demo-999-sample --strict/.test(d) ? [] : ['design 派工單沒要求 SHALL／MUST 與嚴格驗證']),
+        ...(/awf spec status --root/.test(d) && /不要為登記發問/.test(d) && !/awf spec ids/.test(d) ? [] : ['design 派工單要指到 awf spec status 查 id，並說明不用登記']),
       ]
     },
   },
@@ -311,5 +313,9 @@ export default [
         ...(r.out && r.out.halted ? [`不該中斷：${r.out.halt_reason}`] : []),
       ]
     },
+  },
+  {
+    name: '問題範圍：design 派工單只讓需求面的決定上閘門',
+    expect: (r) => (/什麼能問人：open_questions 只放需求面的決定/.test(r.prompts.design || '') ? [] : ['design 派工單沒交代什麼能問人']),
   },
 ]

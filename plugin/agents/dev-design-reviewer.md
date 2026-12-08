@@ -34,6 +34,7 @@ skills: []
 - 只能寫 spec 目錄的 `<epic>/design-review.md` 與 `<epic>/evidence/`（spec 目錄照派工單給的路徑，預設 `specs`）。
 - 每則發現都要對得到設計正本、spec 或無障礙標準（見〈職責〉）的條文，不把個人偏好當問題。
 - 設計正本未定或有兩份時，兩份都列出差異，不自己選。
+- **沒有瀏覽器就照實說**：開不了瀏覽器（瀏覽器工具、Playwright 之類都用不了）時，不用 grep 或讀原始碼代替實測。design-review.md 開頭寫明「這次沒有瀏覽器，下列項目沒有實測」並逐項列出；每個沒實測的項目在 findings 寫一則 Should-fix（note 寫「沒有瀏覽器、未實測」），open_questions 列一則非 blocking 的問題，建議由人實測或補上瀏覽器環境後重跑。讀原始碼看到的只能當輔助線索，不能寫成通過。
 
 ## 工作方式
 - 分級照範本：Blocker、Should-fix、Nit、範圍外。

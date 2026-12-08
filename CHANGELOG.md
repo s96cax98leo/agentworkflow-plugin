@@ -2,6 +2,27 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.10] - 2026-12-08
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+- 需求來源是 OpenSpec、design 段因「差異檔沒寫 SHALL」或「穩定 id 尚未登記」卡住的 run：升級後用 `awf next --run <run> --stage design` 重跑 design。
+- 先前 `awf init` 結果「沒寫 VERSION」的專案：升級後重跑一次 `awf init --target . --upgrade`。
+
+### 修正
+
+- **閘門只問需求面的決定**：plan、design 不再問上游 repo、worktree 從哪裡開、穩定 id 有沒有登記這類技術問題；這些照專案設定或預設值處理，寫進假設。沒設定上游 repo 時，上游那個調研角度直接回報「沒有設定上游」。
+- **OpenSpec 嚴格驗證**：`awf spec validate` 和 `openspec validate --strict` 一樣，要求變更差異裡新增、修改的需求描述句有 SHALL 或 MUST；design 照這條寫，有 `openspec` 指令時另跑嚴格驗證。
+- **查得到變更的 id**：還沒有現行規格時，`awf spec status` 會列出變更裡每個需求與情境的 id，`awf spec show` 也查得到；id 不需要先登記。
+- **`awf init` 沒完成會說**：專案裡有 `.mcp.README.md`、`.mcp.json.example` 這類同名檔時，init 不再誤判成「沒寫 VERSION」；真的沒完成時說明原因並回傳錯誤碼。
+- **test 之後又有提交不再卡住**：
+  - 要進入合併時，如果分支在 test 之後又有提交（例如 deliver 改了文件），`awf next` 會先重跑 test 驗證目前的版本，deliver 接著重審。
+  - 人在 GitHub 合併的 PR，如果合併時的版本和審過的版本只差文件檔（rebase 過也能比），`awf save-run pr-merged` 照樣收，並在稽核記下改過的文件；改到文件以外的檔照舊要重跑 test。agent 自己合併的條件不變。
+- **沒有 remote 的專案**：沒設 fork_repo 時，推送與合併段會提示把 `conventions.merge.mode` 設成 `local`（由人在本機合併、工具核對）。
+- **交付文件跟上驗證結果**：「待合入」「待驗證」這類和驗證結果不符的描述，deliver 會直接改正，不再只在 PR 說明列成風險；改動新增的文件目錄不在交付設定裡時，會提示用 `awf deliverables configure --suggest` 納入。
+- **沒有瀏覽器時照實說**：設計審查與驗收在開不了瀏覽器時寫明「未實測」，要看畫面的驗收條件判「無法驗證」，不再用讀原始碼代替。
+
 ## [1.2.9] - 2026-12-08
 
 ### 升級

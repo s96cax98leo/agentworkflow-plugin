@@ -890,6 +890,21 @@ export default [
     fakes: { tasks: TASKS('feature') },
     expect: (r) => [...(/OpenSpec/.test(r.prompts.intent || '') || /OpenSpec/.test(r.prompts['challenge:intent'] || '') ? ['形狀不對的 openspec 不該進派工單'] : []), ...notHalted(r)],
   },
+  // ── 閘門上只放需求面的決定：intent 作者的派工單交代技術設定照預設、寫成假設；沒設上游時上游角度不查、不發問 ──
+  {
+    name: '問題範圍：intent 派工單只讓需求面的決定上閘門',
+    profile: { ...RP },
+    args: { recipe: 'feature', modifiers: ['large'] },
+    fakes: { tasks: TASKS('feature') },
+    expect: (r) => {
+      const up = Object.entries(r.prompts).filter(([l]) => /upstream/.test(l)).map(([, v]) => v)
+      return [
+        ...(/什麼能問人：open_questions 只放需求面的決定/.test(r.prompts.intent || '') ? [] : ['intent 派工單沒交代什麼能問人']),
+        ...(up.every((v) => /沒有設定上游，不評估上游衝突|唯讀查上游 \S/.test(v)) ? [] : ['上游角度在沒設定上游時要直接回報、不發問']),
+        ...notHalted(r),
+      ]
+    },
+  },
 ]
 
 // local-merge-cleanup（prompt-guard P7）：所有派工單在 prefix.record 之後多 prefix.logs 一行，基準一起補上

@@ -223,6 +223,13 @@ function awfOpenspec(os) {
   if (!/^[A-Za-z0-9._-]+$/.test(os.change)) return null
   return os
 }
+// 什麼可以放 open_questions 問人：閘門上只出現需求面的決定；技術設定照專案設定或預設值，寫成假設，不問人。
+// plan 的 intent 作者、design 的規劃者用（會產生閘門問題的派工單）。
+function awfQuestionScope() {
+  return '- 什麼能問人：open_questions 只放需求面的決定（使用者看得到的行為、範圍、驗收條件、取捨）。' +
+    '技術設定（上游 repo、remote、分支與 worktree 從哪裡開、id、檔案格式、驗證工具）照專案設定，沒設定就用預設值，寫進執行紀錄的〈假設〉，不要問人；' +
+    '格式、驗證、id 這類工具或規格檢查的問題自己修好再交件。真的決定不了的，用使用者看得懂的話寫明影響與建議，不用「主 session」「穩定 id」這類內部用語。\n'
+}
 // 規格層的根目錄（變更目錄往上兩層）。os 是 awfOpenspec 的結果。
 function awfOpenspecRoot(os, epicDir) {
   return `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
@@ -230,8 +237,8 @@ function awfOpenspecRoot(os, epicDir) {
 // 寫差異檔的規則（design 段每個規劃者、沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
 function awfOpenspecDeltaRule(os, epicDir) {
   if (!os) return ''
-  return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
-    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${awfOpenspecRoot(os, epicDir)} 查；不要照標題自己推）；這個變更的每一條都要有子任務的 acceptance 對應；spec 的每條驗收條件註明它對到的穩定 id（例：「AC-1（orders/申請退款#七天內）」），test 段的逐條結果用這個 id。不改 proposal.md（plan 核准時已記下）。\n`
+  return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」的描述句一定要含 SHALL 或 MUST（例：「系統 SHALL …」，OpenSpec 的嚴格驗證會查），底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
+    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>；寫好差異檔後用 awf spec status --root ${awfOpenspecRoot(os, epicDir)} 查，每個需求底下列出它的情境 id；id 由標題推得、不需要先登記 ids.json，不要為登記發問）；這個變更的每一條都要有子任務的 acceptance 對應；spec 的每條驗收條件註明它對到的穩定 id（例：「AC-1（orders/申請退款#七天內）」），test 段的逐條結果用這個 id。不改 proposal.md（plan 核准時已記下）。\n`
 }
 // 變更的規劃文件（OpenSpec 的規劃要 proposal.md、specs/、design.md、tasks.md 四樣齊全）：寫最終設計的那一步用（單一規劃、子計劃彙整、修正輪、沒有 design 段的 plan 拆工）。
 // source 是設計內容的來源檔（design.md 或 plan.md）。os 是 null 回空字串。
@@ -241,13 +248,13 @@ function awfOpenspecDocsRule(os, epicDir, source) {
   return `- 需求來源是 OpenSpec：變更目錄 ${dir}/ 的規劃要四樣齊全（proposal.md、specs/、design.md、tasks.md）。` +
     `把 ${source} 的設計內容寫成 ${dir}/design.md（同樣的內容；之後改設計時兩份一起改）；` +
     `${dir}/tasks.md 每個子任務一行「- [ ] <子任務 id> <標題>」（OpenSpec 的勾選清單，build 段整合時打勾）。` +
-    `寫完跑 awf spec validate --root ${awfOpenspecRoot(os, epicDir)} --change ${os.change}，要沒有問題。這些檔和其他設計文件一起 commit。\n`
+    `寫完跑 awf spec validate --root ${awfOpenspecRoot(os, epicDir)} --change ${os.change}，要沒有問題；有 openspec 指令時另在 ${epicDir} 跑 openspec validate ${os.change} --strict，也要通過（警告也算失敗）。這些檔和其他設計文件一起 commit。\n`
 }
 // test 段的逐條結果：存檔時核對的是規格層的穩定 id（每條結果的 id 都要找得到、變更的每個情境都要有結果）。os 是 null 回空字串。
 function awfOpenspecTestRule(os, epicDir) {
   if (!os) return ''
   const root = awfOpenspecRoot(os, epicDir)
-  return `\n需求來源是 OpenSpec（變更「${os.change}」）：逐條結果的 id 一律寫規格層的穩定 id（<能力>/<需求代稱>#<情境代稱>；spec 的驗收條件註明了對到哪個 id 就照它，沒註明的用 awf spec ids --root ${root} 查，不要照標題推），原本的 AC 編號寫進 criterion 的文字。` +
+  return `\n需求來源是 OpenSpec（變更「${os.change}」）：逐條結果的 id 一律寫規格層的穩定 id（<能力>/<需求代稱>#<情境代稱>；spec 的驗收條件註明了對到哪個 id 就照它，沒註明的用 awf spec status --root ${root} 查，不要照標題推），原本的 AC 編號寫進 criterion 的文字。` +
     `這個變更的每個情境（${epicDir}/${os.dir}/specs/**/spec.md 的 Scenario；awf spec show <id> --root ${root} 查在哪幾行）都要有一條結果。`
 }
 // build 段整合時把合進來的子任務在 tasks.md 打勾。ids 是這次合進來的子任務 id。os 是 null 或 ids 是空的回空字串。
@@ -854,6 +861,8 @@ const FORBIDDEN = '{{FORBIDDEN_REPOS}}'.split(',').map((s) => s.trim()).filter((
 for (const f of FORBIDDEN) if (A.repo.includes(f)) throw new Error(`${f} 是禁止路徑（唯讀），不能當開發目標`)
 const EPIC_DIR = `${A.repo}/{{WORKTREES_DIR}}/${A.epic}`
 const SPEC_DIR = `${EPIC_DIR}/{{SPECS_DIR}}/${A.epic}`
+// 上游 repo（workflow.config 的 UPSTREAM_REPO）；沒設定時上游角度不查、不發問
+const UPSTREAM = '{{UPSTREAM_REPO}}'.trim()
 // 需求來源是 OpenSpec 時（awf next 帶 openspec：變更目錄，相對於 epic worktree）：proposal.md 就是閘門檢查的 intent，
 // 寫在 epic worktree 裡的變更目錄，跟著 feature 分支走。沒帶時派工單逐字不變
 const OSPEC = awfOpenspec(A.openspec)
@@ -1044,7 +1053,7 @@ const ANGLES = {
       baseline: '找出效能熱點的程式路徑與既有的量測方式（benchmark、profiling 指令），能量就量出基線數值。',
       revert: '讀 revert-proposal.md 列出的合併 commit，確認 git revert 的範圍、會撤掉的改動與衝突預測（git log、git show）。',
     } },
-  upstream: { locate: false, ask: '唯讀查上游 {{UPSTREAM_REPO}}：最近合進 {{BASE_BRANCH}}、還開著的 PR 是否碰到同一塊（gh pr list／gh api，不做任何寫入），評估衝突風險。' },
+  upstream: { locate: false, ask: UPSTREAM ? `唯讀查上游 ${UPSTREAM}：最近合進 {{BASE_BRANCH}}、還開著的 PR 是否碰到同一塊（gh pr list／gh api，不做任何寫入），評估衝突風險。` : '專案沒有設定上游 repo：這個角度不用查，結論寫「沒有設定上游，不評估上游衝突」，不要發問。' },
 }
 // 角度的定義可以由 profile 的 research_angles 改寫或新增（{ "<key>": { "ask", "modes": { "<plan_mode>": "…" }, "locate": true|false } }）：
 // 同名的角度換掉 ask；modes 逐個 plan_mode 蓋過內建的（沒寫到的 plan_mode 照內建）；locate 有寫布林值才採用。
@@ -1213,6 +1222,7 @@ const intent = await awfAgent(
       `2. 逐條落實答覆：只改答覆影響到的小節，其餘原樣保留。每一條在執行紀錄寫「答覆 → 改了哪一節」；答覆不影響 intent 的寫明不用改與理由。答覆彼此矛盾、或和調研結果衝突時不要自己選，放進 open_questions（blocking）。\n` +
       `   必要節照舊（每節一個標題，標題要逐字含節名，節下要有內容；awf save-run stage plan 會檢查）：${SECTIONS.join('、')}。\n${TRACE_NOTE}${REQ_DISP}${OSPEC_NOTE}` +
       `   驗收條件仍然要可驗證：每條附驗證指令或可觀察的結果，不能只寫「正常運作」「體驗良好」。\n` +
+      `${awfQuestionScope().replace(/^- /, '   ')}` +
       `3. open_questions 只留答覆之後仍然沒解決的問題，已經答過的不要再問；新冒出來的 blocking 問題附 ${awfQuestionOptions(MP)} 個選項與代價。要引用調研結果時讀 artifacts 列的調研紀錄檔，不用重讀原始檔。${STAGE.guidance ? `\n   profile 的指引：${STAGE.guidance}` : ''}\n` +
       `4. commit（${commitFor('docs', A.epic)}，內容是依閘門的答覆修正 intent；結尾 {{ATTRIBUTION_LINE}}）。不 push。\n` +
       `payload 用 docs（kind=intent）。\n\n## 人的答覆\n${ANSWER_LIST}\n\n## 調研結果（上一輪的，沿用）\n${got.map(brief).join('\n')}${SKIPPED_NOTE}${MISSING_NOTE}`
@@ -1224,6 +1234,7 @@ const intent = await awfAgent(
   `   必要節（每節一個標題，標題要逐字含節名，節下要有內容；awf save-run stage plan 會檢查）：${SECTIONS.join('、')}。\n${TRACE_NOTE}${REQ_DISP}${OSPEC_NOTE}` +
   `   驗收條件要寫成可驗證：每條附驗證指令或可觀察的結果，不能只寫「正常運作」「體驗良好」。\n` +
   `   這次的做法（plan_mode=${MODE}）：${modeHow}\n` +
+  `${awfQuestionScope().replace(/^- /, '   ')}` +
   `3. 依據下面的調研結果：先讀 artifacts 列的調研紀錄檔（它們已經附了出處，不用重讀原始檔；要引用原文時才帶 offset／limit 讀那幾行）。每個主張附出處。待釐清問題放 open_questions（blocking 的附 ${awfQuestionOptions(MP)} 個選項與代價）。` +
   `${recipe.split ? '需求明顯包含多個可以各自交付的部分時，在 intent 加一節「範圍切分建議」，列出建議的子計劃（只寫範圍與理由，不寫解法），讓使用者在 intent 閘門先看到；design 段會依它決定要不要拆成子計劃平行規劃。' : ''}${STAGE.guidance ? `\n   profile 的指引：${STAGE.guidance}` : ''}\n` +
   `4. commit（${commitFor('docs', A.epic)}；結尾 {{ATTRIBUTION_LINE}}）。不 push。\n` +

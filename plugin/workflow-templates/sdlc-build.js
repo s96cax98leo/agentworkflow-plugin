@@ -221,6 +221,13 @@ function awfOpenspec(os) {
   if (!/^[A-Za-z0-9._-]+$/.test(os.change)) return null
   return os
 }
+// 什麼可以放 open_questions 問人：閘門上只出現需求面的決定；技術設定照專案設定或預設值，寫成假設，不問人。
+// plan 的 intent 作者、design 的規劃者用（會產生閘門問題的派工單）。
+function awfQuestionScope() {
+  return '- 什麼能問人：open_questions 只放需求面的決定（使用者看得到的行為、範圍、驗收條件、取捨）。' +
+    '技術設定（上游 repo、remote、分支與 worktree 從哪裡開、id、檔案格式、驗證工具）照專案設定，沒設定就用預設值，寫進執行紀錄的〈假設〉，不要問人；' +
+    '格式、驗證、id 這類工具或規格檢查的問題自己修好再交件。真的決定不了的，用使用者看得懂的話寫明影響與建議，不用「主 session」「穩定 id」這類內部用語。\n'
+}
 // 規格層的根目錄（變更目錄往上兩層）。os 是 awfOpenspec 的結果。
 function awfOpenspecRoot(os, epicDir) {
   return `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
@@ -228,8 +235,8 @@ function awfOpenspecRoot(os, epicDir) {
 // 寫差異檔的規則（design 段每個規劃者、沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
 function awfOpenspecDeltaRule(os, epicDir) {
   if (!os) return ''
-  return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
-    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${awfOpenspecRoot(os, epicDir)} 查；不要照標題自己推）；這個變更的每一條都要有子任務的 acceptance 對應；spec 的每條驗收條件註明它對到的穩定 id（例：「AC-1（orders/申請退款#七天內）」），test 段的逐條結果用這個 id。不改 proposal.md（plan 核准時已記下）。\n`
+  return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」的描述句一定要含 SHALL 或 MUST（例：「系統 SHALL …」，OpenSpec 的嚴格驗證會查），底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
+    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>；寫好差異檔後用 awf spec status --root ${awfOpenspecRoot(os, epicDir)} 查，每個需求底下列出它的情境 id；id 由標題推得、不需要先登記 ids.json，不要為登記發問）；這個變更的每一條都要有子任務的 acceptance 對應；spec 的每條驗收條件註明它對到的穩定 id（例：「AC-1（orders/申請退款#七天內）」），test 段的逐條結果用這個 id。不改 proposal.md（plan 核准時已記下）。\n`
 }
 // 變更的規劃文件（OpenSpec 的規劃要 proposal.md、specs/、design.md、tasks.md 四樣齊全）：寫最終設計的那一步用（單一規劃、子計劃彙整、修正輪、沒有 design 段的 plan 拆工）。
 // source 是設計內容的來源檔（design.md 或 plan.md）。os 是 null 回空字串。
@@ -239,13 +246,13 @@ function awfOpenspecDocsRule(os, epicDir, source) {
   return `- 需求來源是 OpenSpec：變更目錄 ${dir}/ 的規劃要四樣齊全（proposal.md、specs/、design.md、tasks.md）。` +
     `把 ${source} 的設計內容寫成 ${dir}/design.md（同樣的內容；之後改設計時兩份一起改）；` +
     `${dir}/tasks.md 每個子任務一行「- [ ] <子任務 id> <標題>」（OpenSpec 的勾選清單，build 段整合時打勾）。` +
-    `寫完跑 awf spec validate --root ${awfOpenspecRoot(os, epicDir)} --change ${os.change}，要沒有問題。這些檔和其他設計文件一起 commit。\n`
+    `寫完跑 awf spec validate --root ${awfOpenspecRoot(os, epicDir)} --change ${os.change}，要沒有問題；有 openspec 指令時另在 ${epicDir} 跑 openspec validate ${os.change} --strict，也要通過（警告也算失敗）。這些檔和其他設計文件一起 commit。\n`
 }
 // test 段的逐條結果：存檔時核對的是規格層的穩定 id（每條結果的 id 都要找得到、變更的每個情境都要有結果）。os 是 null 回空字串。
 function awfOpenspecTestRule(os, epicDir) {
   if (!os) return ''
   const root = awfOpenspecRoot(os, epicDir)
-  return `\n需求來源是 OpenSpec（變更「${os.change}」）：逐條結果的 id 一律寫規格層的穩定 id（<能力>/<需求代稱>#<情境代稱>；spec 的驗收條件註明了對到哪個 id 就照它，沒註明的用 awf spec ids --root ${root} 查，不要照標題推），原本的 AC 編號寫進 criterion 的文字。` +
+  return `\n需求來源是 OpenSpec（變更「${os.change}」）：逐條結果的 id 一律寫規格層的穩定 id（<能力>/<需求代稱>#<情境代稱>；spec 的驗收條件註明了對到哪個 id 就照它，沒註明的用 awf spec status --root ${root} 查，不要照標題推），原本的 AC 編號寫進 criterion 的文字。` +
     `這個變更的每個情境（${epicDir}/${os.dir}/specs/**/spec.md 的 Scenario；awf spec show <id> --root ${root} 查在哪幾行）都要有一條結果。`
 }
 // build 段整合時把合進來的子任務在 tasks.md 打勾。ids 是這次合進來的子任務 id。os 是 null 或 ids 是空的回空字串。
