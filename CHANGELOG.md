@@ -2,6 +2,19 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.11] - 2026-12-08
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+
+### 修正
+
+- **design 交件前自己補好規格**：需求來源是 OpenSpec 時，design 交件前會先跑變更的嚴格規格檢查（需求描述句要有 SHALL／MUST、要有 design.md 等），沒過就自己修正再交件，不會等到核准時才失敗。
+- **技術問題不原樣丟給使用者**：閘門上的問題如果是上游 repo、remote、worktree、穩定 id 這類技術設定，會被標出來；Claude 會照建議或專案設定處理，用白話說明「這部分照什麼做」，請你同意即可。
+- **沒有 git remote 的專案**：目標 repo 一個 remote 都沒有時，推送與合併段會直接建議改用本機合併（`conventions.merge.mode: local`）。
+- **分支裡的文件會照驗證結果改正**：「待合入」這類和驗證結果不符的文件狀態，deliver 會列出並交給能改 repo 的 agent 改正、提交；合併前會自動重驗。
+
 ## [1.2.10] - 2026-12-08
 
 ### 升級

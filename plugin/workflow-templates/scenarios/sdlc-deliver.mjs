@@ -41,6 +41,26 @@ export default [
     expect: (r) => (r.out && r.out.halted && /verify:spec/.test(r.out.halt_reason || '') ? [] : ['反駁缺件要 halted 並寫出 label']),
   },
   {
+    name: '文件待更正：write 列出後派 dev-spec-author 改正，回傳 doc_fixes',
+    fakes: { write: ENV({ documents: [{ path: 'pr-description.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：docs/fix/修正說明.md：狀態「待合入」應改成「已驗證」', '其他衍生工作'] }) },
+    expect: (r) => {
+      const errs = []
+      if (!r.labels.includes('fix-docs')) errs.push('有文件待更正時要派 fix-docs')
+      if (!/修正說明\.md/.test(r.prompts['fix-docs'] || '') || /其他衍生工作/.test(r.prompts['fix-docs'] || '')) errs.push(`fix-docs 派工單只帶待更正的項目：${(r.prompts['fix-docs'] || '').slice(0, 300)}`)
+      if (!((r.out || {}).doc_fixes || []).length) errs.push('回傳要有 doc_fixes')
+      return errs
+    },
+  },
+  {
+    name: '文件待更正：fix-docs 沒交件列進 missing',
+    fakes: { write: ENV({ documents: [{ path: 'p.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：docs/a.md：x'] }), 'fix-docs': () => null },
+    expect: (r) => ((r.out || {}).missing || []).includes('fix-docs') ? [] : ['fix-docs 缺件要列進 missing'],
+  },
+  {
+    name: '沒有文件待更正：不派 fix-docs',
+    expect: (r) => (r.labels.includes('fix-docs') ? ['沒有待更正的文件不該派 fix-docs'] : []),
+  },
+  {
     name: 'writer 沒交件：列進 missing',
     fakes: { write: () => null },
     expect: (r) => (r.out && !r.out.halted && (r.out.missing || []).includes('write') ? [] : ['writer 缺件要列進 missing']),

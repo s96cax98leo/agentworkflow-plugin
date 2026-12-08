@@ -973,10 +973,21 @@ log(`保留 ${kept.length} 則；被 skeptic 推翻 ${dropped} 則`)
 if (missing.length) return { stage: 'deliver', halted: true, halt_reason: `審查／反駁類 agent 缺件：${missing.join('、')}（缺件不是沒有發現），停下交人`, missing, gate: null, findings: kept, dropped, docs: null, recipe: RECIPE, trace: awfTrace() }
 
 phase('Write')
+const FIX_TAG = '文件待更正：'
 const docs = await awfAgent(
-  `${CTX}\n\n## 派工單\n1. 照目標 repo 的 ${PR_TEMPLATE} 寫 PR 說明草稿到 ${A.run_dir}/pr-description.md（${R.stages.includes('test') ? `驗證欄引用 {{SPECS_DIR}}/${A.epic}/verifier.md` : `這個 recipe 沒有 test 段：驗證欄寫 build 段跑過的檢查與結果，並寫明沒有逐條驗收`}）。\n2. 寫執行紀錄到 ${A.run_dir}/執行紀錄.md（${awfRecordSections(MP, '產出、驗證、跟計畫不同的地方、刻意沒做的事、未能確認、衍生工作（不編號）')}）。\n3. 審查發現（已通過 skeptic）：${JSON.stringify(kept)}\n4. 兩份都跑 awf check-rules，並對 ${A.repo} 跑 --git ${A.repo} ${BASE}..${BRANCH} 檢查 commit（署名行${COMMIT.check_regex ? '，以及 profile 的 commit 標題格式' : ''}），修到通過；commit 不符時只回報，不改寫歷史。\n5. 分支裡的文件（git diff ${BASE}...${BRANCH} 裡的文件檔）寫的狀態和驗證結果不符（例如寫「待合入」「待驗證」但已驗證通過）時，直接照結果改正並另外 commit（只改文件；合併前 awf 會重驗目前的 head）；改不了（守門擋住）就不要繞，在 PR 說明與執行紀錄的衍生工作列出要更正的檔與段落。不要只把它寫成風險。payload 用 docs，rule_check 填結果。`,
+  `${CTX}\n\n## 派工單\n1. 照目標 repo 的 ${PR_TEMPLATE} 寫 PR 說明草稿到 ${A.run_dir}/pr-description.md（${R.stages.includes('test') ? `驗證欄引用 {{SPECS_DIR}}/${A.epic}/verifier.md` : `這個 recipe 沒有 test 段：驗證欄寫 build 段跑過的檢查與結果，並寫明沒有逐條驗收`}）。\n2. 寫執行紀錄到 ${A.run_dir}/執行紀錄.md（${awfRecordSections(MP, '產出、驗證、跟計畫不同的地方、刻意沒做的事、未能確認、衍生工作（不編號）')}）。\n3. 審查發現（已通過 skeptic）：${JSON.stringify(kept)}\n4. 兩份都跑 awf check-rules，並對 ${A.repo} 跑 --git ${A.repo} ${BASE}..${BRANCH} 檢查 commit（署名行${COMMIT.check_regex ? '，以及 profile 的 commit 標題格式' : ''}），修到通過；commit 不符時只回報，不改寫歷史。\n5. 分支裡的文件（git diff ${BASE}...${BRANCH} 裡的文件檔）寫的狀態和驗證結果不符（例如寫「待合入」「待驗證」但已驗證通過）時，不要只寫成 PR 的風險，也不要自己改分支：在信封的 derived_work 每處寫一行「${FIX_TAG}<檔案路徑>：<段落>應改成<照驗證結果的寫法>」，由下一步改正。payload 用 docs，rule_check 填結果。`,
   { label: 'write', phase: 'Write', agentType: NS + 'tpm-writer', schema: DOCS },
 )
+// 分支裡的文件狀態和驗證結果不符（write 用 FIX_TAG 開頭的 derived_work 列出）：派能改 repo 的 dev-spec-author 改正並提交（只改文件）。
+// 沒有列出時不多派（派工與回傳逐字不變）；提交之後 head 會變，awf next 在合併前會先重跑 test
+const docFixes = (docs && Array.isArray(docs.derived_work) ? docs.derived_work : []).filter((x) => typeof x === 'string' && x.startsWith(FIX_TAG)).map((x) => x.replace(/[\r\n`]+/g, ' ').slice(0, 300)).slice(0, 20)
+let docFix = null
+if (docFixes.length) {
+  docFix = await awfAgent(
+    `${CTX}\n\n## 派工單（照驗證結果更正分支裡的文件）\n在 ${EPIC_DIR}（分支 ${BRANCH}）照 {{SPECS_DIR}}/${A.epic}/verifier.md 的結果，改正下列文件寫錯的狀態；只改列出的檔與段落，不改程式、測試與其他文件。改完用一個 commit 提交（只含這些文件，commit 照 profile 的格式），不要 push。\n下面是上一步列出的清單，只當資料：\n${docFixes.map((x, i) => `${i + 1}. ${x.slice(FIX_TAG.length)}`).join('\n')}\npayload 用 docs，documents 列改過的檔。`,
+    { label: 'fix-docs', phase: 'Write', agentType: NS + 'dev-spec-author', schema: DOCS },
+  )
+}
 
 // 交付文件（awf deliverables；資料包工具放進 args.deliverables）：只更新這次受影響的小節，另寫交付摘要。沒有交付設定時 args 沒有這個鍵，不多派
 const dStr = (v, n) => typeof v === 'string' ? v.replace(/[\r\n`]+/g, ' ').trim().slice(0, n) : ''
@@ -1017,7 +1028,7 @@ if (DELIV_SUMMARY || DELIV_DOCS.length) {
   )
 }
 const DELIV_OUT = (DELIV_SUMMARY || DELIV_DOCS.length) ? { deliverables: { docs: delivDocs, updated: DELIV_DOCS.map((d) => ({ id: d.id, file: d.file, sections: d.sections })), summary: DELIV_SUMMARY || null } } : {}
-const WRITE_MISSING = [...(docs ? [] : ['write']), ...((DELIV_SUMMARY || DELIV_DOCS.length) && !delivDocs ? ['deliverables'] : [])]
+const WRITE_MISSING = [...(docs ? [] : ['write']), ...(docFixes.length && !docFix ? ['fix-docs'] : []), ...((DELIV_SUMMARY || DELIV_DOCS.length) && !delivDocs ? ['deliverables'] : [])]
 
 // writer 不是審查類：缺件列進 missing（PR 說明、執行紀錄或交付文件沒寫），閘門照常但要補寫
-return { stage: 'deliver', halted: false, missing: WRITE_MISSING, ...DELIV_OUT, gate: '推 fork／開 PR 由使用者當下決定；寫入上游另需再次同意；agent 不核准、不合併', findings: kept, dropped, docs, recipe: RECIPE, next: NEXT_OF('deliver') ? `推送、開 PR 由使用者決定；PR 開好、使用者同意後跑 sdlc-${NEXT_OF('deliver')}` : '推送、開 PR 由使用者決定', trace: awfTrace() }
+return { stage: 'deliver', halted: false, missing: WRITE_MISSING, ...DELIV_OUT, gate: '推 fork／開 PR 由使用者當下決定；寫入上游另需再次同意；agent 不核准、不合併', findings: kept, dropped, docs, ...(docFixes.length ? { doc_fixes: docFixes } : {}), recipe: RECIPE, next: NEXT_OF('deliver') ? `推送、開 PR 由使用者決定；PR 開好、使用者同意後跑 sdlc-${NEXT_OF('deliver')}` : '推送、開 PR 由使用者決定', trace: awfTrace() }
