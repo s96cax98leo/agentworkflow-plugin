@@ -604,4 +604,18 @@ export default [
       name: '基準差異：沒有 baseline_diffs → 派工單沒有基準差異這一句（逐字不變）',
       expect: (r) => Object.entries(r.prompts).filter(([, v]) => /基準差異：|baseline:/.test(v)).map(([k]) => `${k} 不該出現基準差異的句子`),
     },
+  // ── OpenSpec：逐條結果用規格層的穩定 id（存檔時核對的是它）；分片驗證每一片都照這個規則 ──
+  {
+    name: 'OpenSpec：驗證派工單要求逐條結果用穩定 id',
+    args: { openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    expect: (r) => (/逐條結果的 id 一律寫規格層的穩定 id/.test(r.prompts['verify#1'] || '') ? [] : ['驗證派工單沒要求穩定 id']),
+  },
+  {
+    name: 'OpenSpec：分片驗證每一片都要求穩定 id',
+    args: { sub_plans: SUB_PLANS, openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    expect: (r) => {
+      const vs = Object.entries(r.prompts).filter(([l]) => l.startsWith('verify:'))
+      return vs.length >= 2 && vs.every(([, v]) => /逐條結果的 id 一律寫規格層的穩定 id/.test(v)) ? [] : [`分片派工單沒有都要求穩定 id：${vs.map(([l]) => l).join(',')}`]
+    },
+  },
 ]

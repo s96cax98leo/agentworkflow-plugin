@@ -285,6 +285,30 @@ export default [
       return [
         ...(/openspec\/changes\/demo-999-sample\/specs\/<能力>\/spec\.md/.test(d) ? [] : ['design 派工單沒指到變更的差異檔']),
         ...(/awf spec validate --root \S+\/openspec --change demo-999-sample/.test(d) ? [] : ['design 派工單沒帶 awf spec validate']),
+        ...(/openspec\/changes\/demo-999-sample\/design\.md/.test(d) && /openspec\/changes\/demo-999-sample\/tasks\.md/.test(d) ? [] : ['design 派工單沒要求變更的 design.md 與 tasks.md']),
+        ...(/對到的穩定 id/.test(d) ? [] : ['design 派工單沒要求 spec 的驗收條件註明穩定 id']),
+      ]
+    },
+  },
+  {
+    name: 'OpenSpec：拆成子計劃時只有彙整那一步寫 design.md 與 tasks.md',
+    args: { openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    fakes: {
+      outline: ENV({ epic: 'demo', split: true, reason: '預估 12 個子任務', sub_plans: SUB_PLANS }),
+      'subplan:api': ENV({ epic: 'demo', subtasks: [{ id: 'api-t1', title: 'a', kind: 'code', owns: ['services/a.py'], depends_on: [], acceptance: ['x'] }] }),
+      'subplan:ui': ENV({ epic: 'demo', subtasks: [{ id: 'ui-t1', title: 'b', kind: 'code', owns: ['apps/b.tsx'], depends_on: [], acceptance: ['x'] }] }),
+      consolidate: ENV({ epic: 'demo', subtasks: [
+        { id: 'api-t1', title: 'a', kind: 'code', owns: ['services/a.py'], depends_on: [], acceptance: ['x'], sub_plan: 'api' },
+        { id: 'ui-t1', title: 'b', kind: 'code', owns: ['apps/b.tsx'], depends_on: [], acceptance: ['x'], sub_plan: 'ui' },
+      ] }),
+    },
+    expect: (r) => {
+      const docs = /changes\/demo-999-sample\/tasks\.md/
+      return [
+        ...(['subplan:api', 'subplan:ui'].some((l) => docs.test(r.prompts[l] || '')) ? ['子計劃不該寫變更的 design.md／tasks.md（平行寫會互相蓋掉）'] : []),
+        ...(['subplan:api', 'subplan:ui'].every((l) => /specs\/<能力>\/spec\.md/.test(r.prompts[l] || '')) ? [] : ['子計劃要寫自己範圍的差異檔']),
+        ...(docs.test(r.prompts.consolidate || '') ? [] : ['彙整那一步要寫變更的 design.md 與 tasks.md']),
+        ...(r.out && r.out.halted ? [`不該中斷：${r.out.halt_reason}`] : []),
       ]
     },
   },

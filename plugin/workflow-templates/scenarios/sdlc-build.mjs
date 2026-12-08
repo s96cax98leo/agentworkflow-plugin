@@ -647,4 +647,20 @@ export default [
     profile: (p) => ({ conventions: { ...(p.conventions || {}), quick_check: 'cargo check --workspace --all-targets' }, prompt_overrides: { 'fix.quickcheck': 'ACME-先跑快檢' } }),
     expect: (r) => { const p = r.prompts['Implement:t1'] || ''; return p.includes('cargo check --workspace --all-targets') && p.includes('不取代驗收') && !p.includes('ACME-') ? [] : ['改寫缺 {cmd} 要退回內建文字'] },
   },
+  // ── OpenSpec：整合時把合進來的子任務在變更的 tasks.md 打勾；沒帶 openspec 時整合派工單沒有這一句 ──
+  {
+    name: 'OpenSpec：整合時在 tasks.md 打勾',
+    args: { openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    expect: (r) => {
+      const ints = Object.entries(r.prompts).filter(([l]) => l.startsWith('integrate:')).map(([, v]) => v)
+      return [
+        ...(ints.length && ints.every((v) => /changes\/demo-999-sample\/tasks\.md 把 .+ 的項目打勾/.test(v)) ? [] : ['整合派工單沒要求在 tasks.md 打勾']),
+        ...(out(r).halted ? [`不該中斷：${out(r).halt_reason}`] : []),
+      ]
+    },
+  },
+  {
+    name: 'OpenSpec：沒帶 openspec 時整合派工單沒有打勾那一句',
+    expect: (r) => (Object.entries(r.prompts).some(([l, v]) => l.startsWith('integrate:') && /tasks\.md 把/.test(v)) ? ['沒帶 openspec 不該出現打勾'] : []),
+  },
 ]

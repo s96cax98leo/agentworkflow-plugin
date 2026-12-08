@@ -223,13 +223,37 @@ function awfOpenspec(os) {
   if (!/^[A-Za-z0-9._-]+$/.test(os.change)) return null
   return os
 }
-// 寫差異檔的規則（design 段與沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
+// 規格層的根目錄（變更目錄往上兩層）。os 是 awfOpenspec 的結果。
+function awfOpenspecRoot(os, epicDir) {
+  return `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
+}
+// 寫差異檔的規則（design 段每個規劃者、沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
 function awfOpenspecDeltaRule(os, epicDir) {
   if (!os) return ''
-  const root = `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
   return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
-    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${root} 查）；這個變更的每一條都要有子任務的 acceptance 對應。` +
-    `awf spec validate --root ${root} --change ${os.change} 要沒有問題。不改 proposal.md（plan 核准時已記下）。差異檔和其他設計文件一起 commit。\n`
+    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${awfOpenspecRoot(os, epicDir)} 查；不要照標題自己推）；這個變更的每一條都要有子任務的 acceptance 對應；spec 的每條驗收條件註明它對到的穩定 id（例：「AC-1（orders/申請退款#七天內）」），test 段的逐條結果用這個 id。不改 proposal.md（plan 核准時已記下）。\n`
+}
+// 變更的規劃文件（OpenSpec 的規劃要 proposal.md、specs/、design.md、tasks.md 四樣齊全）：寫最終設計的那一步用（單一規劃、子計劃彙整、修正輪、沒有 design 段的 plan 拆工）。
+// source 是設計內容的來源檔（design.md 或 plan.md）。os 是 null 回空字串。
+function awfOpenspecDocsRule(os, epicDir, source) {
+  if (!os) return ''
+  const dir = `${epicDir}/${os.dir}`
+  return `- 需求來源是 OpenSpec：變更目錄 ${dir}/ 的規劃要四樣齊全（proposal.md、specs/、design.md、tasks.md）。` +
+    `把 ${source} 的設計內容寫成 ${dir}/design.md（同樣的內容；之後改設計時兩份一起改）；` +
+    `${dir}/tasks.md 每個子任務一行「- [ ] <子任務 id> <標題>」（OpenSpec 的勾選清單，build 段整合時打勾）。` +
+    `寫完跑 awf spec validate --root ${awfOpenspecRoot(os, epicDir)} --change ${os.change}，要沒有問題。這些檔和其他設計文件一起 commit。\n`
+}
+// test 段的逐條結果：存檔時核對的是規格層的穩定 id（每條結果的 id 都要找得到、變更的每個情境都要有結果）。os 是 null 回空字串。
+function awfOpenspecTestRule(os, epicDir) {
+  if (!os) return ''
+  const root = awfOpenspecRoot(os, epicDir)
+  return `\n需求來源是 OpenSpec（變更「${os.change}」）：逐條結果的 id 一律寫規格層的穩定 id（<能力>/<需求代稱>#<情境代稱>；spec 的驗收條件註明了對到哪個 id 就照它，沒註明的用 awf spec ids --root ${root} 查，不要照標題推），原本的 AC 編號寫進 criterion 的文字。` +
+    `這個變更的每個情境（${epicDir}/${os.dir}/specs/**/spec.md 的 Scenario；awf spec show <id> --root ${root} 查在哪幾行）都要有一條結果。`
+}
+// build 段整合時把合進來的子任務在 tasks.md 打勾。ids 是這次合進來的子任務 id。os 是 null 或 ids 是空的回空字串。
+function awfOpenspecTickRule(os, epicDir, ids) {
+  if (!os || !ids.length) return ''
+  return `需求來源是 OpenSpec：合完、驗證全綠後，在 ${epicDir}/${os.dir}/tasks.md 把 ${ids.join('、')} 的項目打勾（「- [ ]」改成「- [x]」；找不到對應的行就在執行紀錄寫明，不要自己新增），和這次整合一起 commit。\n`
 }
 function awfDeltaRule(recipeName, planMode) {
   return planMode === 'impact' ? awfFill(awfS()['delta.impact'], { recipe: recipeName }) : ''
@@ -837,7 +861,7 @@ const PROPOSAL = OSPEC ? `${EPIC_DIR}/${OSPEC.dir}/proposal.md` : ''
 const OSPEC_NOTE = OSPEC
   ? `   需求來源是 OpenSpec：intent.md 寫好後，把同樣的內容也寫進 ${PROPOSAL}（變更「${OSPEC.change}」的 proposal；目錄不存在就建）。節標題和 intent.md 一樣（awf save-run stage plan 檢查的是這份 proposal）；檔案已經存在時保留原有內容、只補缺的節，兩份的內容要一致。一起 commit。\n`
   : ''
-const OSPEC_DELTA = awfOpenspecDeltaRule(OSPEC, EPIC_DIR)
+const OSPEC_DELTA = awfOpenspecDeltaRule(OSPEC, EPIC_DIR) + awfOpenspecDocsRule(OSPEC, EPIC_DIR, `${SPEC_DIR}/plan.md`)
 const PACK = typeof A.pack === 'string' && A.pack ? A.pack : ''
 const CTX = `目標 repo：${A.repo}\nepic：${A.epic}（worktree：${EPIC_DIR}，分支 {{BRANCH_PREFIX}}${A.epic}，從 ${A.base} 開）\nrun 目錄：${A.run_dir}\n需求：${A.requirement}\n${METH_NOTE}` +
   (PACK ? `\n資料包：${PACK}（工具整理好的需求、知識庫命中的行段、過去 run 的結論；先讀它）` : '') +
@@ -1235,7 +1259,7 @@ if (!stages.has('design') && stages.has('build')) {
     `${tasksRule}\n` +
     `2. 子任務的 kind 只能是：${kinds.join('、') || '（這個 recipe 不允許任何子任務）'}；超出的會被擋下。\n` +
     `3. 每個子任務標 complexity（light＝改一兩個檔的機械式修改；standard＝一般實作；strong＝跨模組或有並行、安全風險）並在 complexity_reason 寫一句理由；build 段依它選模型。\n` +
-    `3a. spec_refs 指向 plan.md 時寫「plan.md#<完整小節標題>」，<完整小節標題> 是 plan.md 裡那個小節的標題照抄；標題不是子任務 id（例如「plan.md#t1」是錯的，t1 是子任務 id，不是小節標題，會被判錯）。\n` +    `${OSPEC_DELTA ? `3b. ${OSPEC_DELTA.slice(2)}` : ''}` +
+    `3a. spec_refs 指向 plan.md 時寫「plan.md#<完整小節標題>」，<完整小節標題> 是 plan.md 裡那個小節的標題照抄；標題不是子任務 id（例如「plan.md#t1」是錯的，t1 是子任務 id，不是小節標題，會被判錯）。\n` +    `${OSPEC_DELTA ? `3b. ${OSPEC_DELTA.slice(2).replace(/\n- /g, '\n   ')}` : ''}` +
     `4. commit plan.md（${commitFor('docs', A.epic)}；結尾 {{ATTRIBUTION_LINE}}）。不 push。\n` +
     `payload 用 subtasks（epic=${A.epic}）。\n\n## skeptic 的判定\n${brief(challenge)}`,
     { label: 'tasks', phase: 'Tasks', agentType: NS + 'dev-spec-author', schema: SUBTASKS },

@@ -220,13 +220,37 @@ function awfOpenspec(os) {
   if (!/^[A-Za-z0-9._-]+$/.test(os.change)) return null
   return os
 }
-// 寫差異檔的規則（design 段與沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
+// 規格層的根目錄（變更目錄往上兩層）。os 是 awfOpenspec 的結果。
+function awfOpenspecRoot(os, epicDir) {
+  return `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
+}
+// 寫差異檔的規則（design 段每個規劃者、沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
 function awfOpenspecDeltaRule(os, epicDir) {
   if (!os) return ''
-  const root = `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
   return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
-    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${root} 查）；這個變更的每一條都要有子任務的 acceptance 對應。` +
-    `awf spec validate --root ${root} --change ${os.change} 要沒有問題。不改 proposal.md（plan 核准時已記下）。差異檔和其他設計文件一起 commit。\n`
+    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${awfOpenspecRoot(os, epicDir)} 查；不要照標題自己推）；這個變更的每一條都要有子任務的 acceptance 對應；spec 的每條驗收條件註明它對到的穩定 id（例：「AC-1（orders/申請退款#七天內）」），test 段的逐條結果用這個 id。不改 proposal.md（plan 核准時已記下）。\n`
+}
+// 變更的規劃文件（OpenSpec 的規劃要 proposal.md、specs/、design.md、tasks.md 四樣齊全）：寫最終設計的那一步用（單一規劃、子計劃彙整、修正輪、沒有 design 段的 plan 拆工）。
+// source 是設計內容的來源檔（design.md 或 plan.md）。os 是 null 回空字串。
+function awfOpenspecDocsRule(os, epicDir, source) {
+  if (!os) return ''
+  const dir = `${epicDir}/${os.dir}`
+  return `- 需求來源是 OpenSpec：變更目錄 ${dir}/ 的規劃要四樣齊全（proposal.md、specs/、design.md、tasks.md）。` +
+    `把 ${source} 的設計內容寫成 ${dir}/design.md（同樣的內容；之後改設計時兩份一起改）；` +
+    `${dir}/tasks.md 每個子任務一行「- [ ] <子任務 id> <標題>」（OpenSpec 的勾選清單，build 段整合時打勾）。` +
+    `寫完跑 awf spec validate --root ${awfOpenspecRoot(os, epicDir)} --change ${os.change}，要沒有問題。這些檔和其他設計文件一起 commit。\n`
+}
+// test 段的逐條結果：存檔時核對的是規格層的穩定 id（每條結果的 id 都要找得到、變更的每個情境都要有結果）。os 是 null 回空字串。
+function awfOpenspecTestRule(os, epicDir) {
+  if (!os) return ''
+  const root = awfOpenspecRoot(os, epicDir)
+  return `\n需求來源是 OpenSpec（變更「${os.change}」）：逐條結果的 id 一律寫規格層的穩定 id（<能力>/<需求代稱>#<情境代稱>；spec 的驗收條件註明了對到哪個 id 就照它，沒註明的用 awf spec ids --root ${root} 查，不要照標題推），原本的 AC 編號寫進 criterion 的文字。` +
+    `這個變更的每個情境（${epicDir}/${os.dir}/specs/**/spec.md 的 Scenario；awf spec show <id> --root ${root} 查在哪幾行）都要有一條結果。`
+}
+// build 段整合時把合進來的子任務在 tasks.md 打勾。ids 是這次合進來的子任務 id。os 是 null 或 ids 是空的回空字串。
+function awfOpenspecTickRule(os, epicDir, ids) {
+  if (!os || !ids.length) return ''
+  return `需求來源是 OpenSpec：合完、驗證全綠後，在 ${epicDir}/${os.dir}/tasks.md 把 ${ids.join('、')} 的項目打勾（「- [ ]」改成「- [x]」；找不到對應的行就在執行紀錄寫明，不要自己新增），和這次整合一起 commit。\n`
 }
 function awfDeltaRule(recipeName, planMode) {
   return planMode === 'impact' ? awfFill(awfS()['delta.impact'], { recipe: recipeName }) : ''
@@ -893,8 +917,10 @@ const BD = typeof A.baseline_diffs === 'string' && A.baseline_diffs.trim() ? A.b
 const BASELINE_NOTE = BD
   ? `\n基準差異：build 段重錄了 tests/parity 的基準，逐筆差異在 ${BD}。逐筆核對每一筆差異（基準檔、步驟、舊值、新值）能不能對回 ${SRC_DOC('spec.md')} 的條文；對不回的一筆產生一條條目，id 以 baseline: 開頭（例如 baseline:<基準檔>:<步驟>）、result 填 fail、evidence 寫對不回的原因；全部對得回就不用另外加條目，並在 verifier.md 寫明已逐筆核對。`
   : ''
+// 需求來源是 OpenSpec 時（awf next 帶 openspec）：逐條結果用規格層的穩定 id。沒帶時派工單逐字不變
+const OSPEC_TEST = awfOpenspecTestRule(awfOpenspec(A.openspec), EPIC_DIR)
 const verifyAll = (round) => awfAgent(
-  `${CTX}\n\n## 派工單（驗證，第 ${round} 輪）\n在 ${EPIC_DIR} 的目前 HEAD 驗證 ${CRIT_SRC}。${HOW}${MODES_TEXT}\n${RUN_BRIEF}\n不論 profile 怎麼寫，都要對 diff 做反作弊檢查，照範本寫 ${SPEC}/verifier.md（repo 有 verifier 檢查腳本就跑）。payload 用 criteria。` + REUSE_NOTE + EXC_NOTE + BASELINE_NOTE + packNote('all'),
+  `${CTX}\n\n## 派工單（驗證，第 ${round} 輪）\n在 ${EPIC_DIR} 的目前 HEAD 驗證 ${CRIT_SRC}。${HOW}${MODES_TEXT}\n${RUN_BRIEF}\n不論 profile 怎麼寫，都要對 diff 做反作弊檢查，照範本寫 ${SPEC}/verifier.md（repo 有 verifier 檢查腳本就跑）。payload 用 criteria。` + OSPEC_TEST + REUSE_NOTE + EXC_NOTE + BASELINE_NOTE + packNote('all'),
   { label: `verify#${round}`, phase: 'Verify', agentType: NS + 'dev-verifier', schema: CRITERIA },
 )
 const verifyShard = (sh, round, again) => awfAgent(
@@ -904,7 +930,7 @@ const verifyShard = (sh, round, again) => awfAgent(
   (sh.owns
     ? `反作弊檢查只看這個子計劃範圍內的 diff（git diff ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}...HEAD -- ${sh.owns.join(' ')}）。\n`
     : `這是整合分片：驗證跨子計劃的整合驗收條件，反作弊檢查看整條 diff（git diff ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}...HEAD）。\n`) +
-  `報告寫到 ${sh.report}（只寫這個檔）。payload 用 criteria，commit 填驗證當下的 HEAD。` + REUSE_NOTE + EXC_NOTE + (sh.owns ? '' : BASELINE_NOTE) + packNote(sh.id),
+  `報告寫到 ${sh.report}（只寫這個檔）。payload 用 criteria，commit 填驗證當下的 HEAD。` + OSPEC_TEST + REUSE_NOTE + EXC_NOTE + (sh.owns ? '' : BASELINE_NOTE) + packNote(sh.id),
   { label: `verify:${sh.id}#${round}${again ? 'r' : ''}`, phase: 'Verify', agentType: NS + 'dev-verifier', schema: CRITERIA },
 )
 

@@ -2,6 +2,22 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.9] - 2026-12-08
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+- 需求來源是 OpenSpec、已經跑過 design 的 run：升級後用 `awf next --run <run> --stage design` 重跑 design；已經到 build、test 的也重跑那一段。
+
+### 修正（需求來源是 OpenSpec 時）
+
+- design 段除了 AWF 自己的設計文件，也把設計內容寫成變更的 `design.md`，並把子任務列成 `tasks.md` 的勾選清單，讓 OpenSpec 的規劃（proposal.md、specs/、design.md、tasks.md）四樣齊全。拆成子計劃時只有彙整那一步寫這兩份。變更缺 `design.md` 時，design 存檔會記成規格問題（政策核准不過，人工核准只警告）。
+- agent 用 `awf spec ids … 2>&1 | grep …`、`> /dev/null` 這類寫法查 id 時不再被擋；帶 `--write`、`--adopt`、`--retire` 照擋。
+- test 段的逐條結果改用規格層的 id（AC 編號寫進條目文字），變更的每個情境都要有結果；design 的驗收條件會註明對到哪個 id。
+- build 段整合時在 `tasks.md` 把完成的子任務打勾。
+- 合併後「把規格差異併回現行規格」只看專案根目錄，不會併到已經合併的 feature 分支；本機主線還沒更新到合併後的版本時，會提示先更新。
+- 沒用 OpenSpec 時行為完全不變。
+
 ## [1.2.8] - 2026-12-08
 
 ### 升級
