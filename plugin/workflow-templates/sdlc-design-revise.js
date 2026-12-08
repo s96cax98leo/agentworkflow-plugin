@@ -211,6 +211,22 @@ function awfDesignDocRules(profile, dir) {
 }
 // plan_mode=impact（例如 change）：spec 只寫差異，逐條交代既有驗收條件的改／留／刪。其他 plan_mode 回空字串
 // （沒有 profile 參數：字取自 awfInit 的 tune，見 awfS）
+// 需求來源是 OpenSpec 時 awf next 帶的 args.openspec（{dir, change}；dir 是變更目錄，相對於 epic worktree）。
+// 形狀不對一律當沒帶（回 null），派工單逐字不變。
+function awfOpenspec(os) {
+  if (!os || typeof os.dir !== 'string' || typeof os.change !== 'string') return null
+  if (!/^[A-Za-z0-9._\/-]+$/.test(os.dir) || os.dir.split('/').some((x) => x === '..' || x === '') || !os.dir.includes('/changes/')) return null
+  if (!/^[A-Za-z0-9._-]+$/.test(os.change)) return null
+  return os
+}
+// 寫差異檔的規則（design 段與沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
+function awfOpenspecDeltaRule(os, epicDir) {
+  if (!os) return ''
+  const root = `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
+  return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
+    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${root} 查）；這個變更的每一條都要有子任務的 acceptance 對應。` +
+    `awf spec validate --root ${root} --change ${os.change} 要沒有問題。不改 proposal.md（plan 核准時已記下）。差異檔和其他設計文件一起 commit。\n`
+}
 function awfDeltaRule(recipeName, planMode) {
   return planMode === 'impact' ? awfFill(awfS()['delta.impact'], { recipe: recipeName }) : ''
 }
@@ -879,7 +895,7 @@ if (!AUTH) phase('Revise')
 const revised = AUTH ? AUTH.design : await awfAgent(
   `${CTX}\n\n## 派工單（修正輪）\n依下面的使用者決定與 skeptic 問題，修正 ${SPEC}/ 的 ${awfDesignDocs(MP, false).join('、')}，並重新拆子任務（payload subtasks，owns 不重疊、depends_on 與 plan 分層一致）。\n` +
   (SUBS.length ? `這個 epic 拆成了子計劃（${SUBS.map((x) => x.id).join('、')}）：子計劃文件在 ${SPEC}/sub/<id>/，大綱在 ${SPEC}/outline.md；修正時保留子任務的 sub_plan 欄位與「<子計劃 id>-」開頭的 id，owns 不得超出該子計劃的範圍。\n` : '') +
-  SCOPE_NOTE + PACK_NOTE +
+  SCOPE_NOTE + PACK_NOTE + awfOpenspecDeltaRule(awfOpenspec(A.openspec), EPIC_DIR) +
   `每一條問題都要處理：修正，或說明為什麼不改（附依據）。處理對照表寫到 ${A.run_dir}/design-revise-對照.md（問題 → 處理 → 改了哪裡）。\n` +
   // 和第一輪（sdlc-design）同一套規則：產出文件、需求寫法、profile 的指引、系統設計方法、delta spec、拆子任務的規則（spec_refs、expected_red…）
   awfDesignDocRules(MP, SPEC) + awfDeltaRule(R.name, R.plan_mode) +

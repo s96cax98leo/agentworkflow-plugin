@@ -860,6 +860,36 @@ export default [
   },
   // ── requirement-consistency-check（PW-1、PW-3、PW-4）：工具結果（args.req_check）進派工單；沒有或形狀不認得時逐字不變 ──
   ...REQ_CHECK_SCENARIOS,
+  // ── OpenSpec：awf next 帶 openspec（變更目錄）時，intent 作者也寫 proposal.md、skeptic 核對兩份一致；沒有 design 段的 recipe 拆工時寫差異檔 ──
+  {
+    name: 'OpenSpec：intent 作者寫 worktree 裡的 proposal.md',
+    profile: { ...RP },
+    args: { recipe: 'feature', openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    fakes: { tasks: TASKS('feature') },
+    expect: (r) => {
+      const i = r.prompts.intent || ''
+      const c = r.prompts['challenge:intent'] || ''
+      return [
+        ...(/\/demo-999-sample\/openspec\/changes\/demo-999-sample\/proposal\.md/.test(i) ? [] : ['intent 派工單沒有指到 worktree 裡的 proposal.md']),
+        ...(/proposal/.test(c) ? [] : ['challenge:intent 沒有要求核對 proposal']),
+        ...notHalted(r),
+      ]
+    },
+  },
+  {
+    name: 'OpenSpec：沒有 design 段的 recipe 拆工時寫差異檔與穩定 id',
+    profile: { ...RP },
+    args: { recipe: 'bugfix', openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    fakes: { tasks: TASKS('bugfix') },
+    expect: (r) => [...(/ADDED Requirements/.test(r.prompts.tasks || '') && /awf spec validate/.test(r.prompts.tasks || '') ? [] : ['tasks 派工單沒要求寫差異檔']), ...notHalted(r)],
+  },
+  {
+    name: 'OpenSpec：openspec 參數形狀不對（含 ..）當沒帶',
+    profile: { ...RP },
+    args: { recipe: 'feature', openspec: { dir: '../x/changes/y', change: 'y' } },
+    fakes: { tasks: TASKS('feature') },
+    expect: (r) => [...(/OpenSpec/.test(r.prompts.intent || '') || /OpenSpec/.test(r.prompts['challenge:intent'] || '') ? ['形狀不對的 openspec 不該進派工單'] : []), ...notHalted(r)],
+  },
 ]
 
 // local-merge-cleanup（prompt-guard P7）：所有派工單在 prefix.record 之後多 prefix.logs 一行，基準一起補上

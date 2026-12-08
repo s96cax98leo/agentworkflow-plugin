@@ -215,6 +215,22 @@ function awfDesignDocRules(profile, dir) {
 }
 // plan_mode=impact（例如 change）：spec 只寫差異，逐條交代既有驗收條件的改／留／刪。其他 plan_mode 回空字串
 // （沒有 profile 參數：字取自 awfInit 的 tune，見 awfS）
+// 需求來源是 OpenSpec 時 awf next 帶的 args.openspec（{dir, change}；dir 是變更目錄，相對於 epic worktree）。
+// 形狀不對一律當沒帶（回 null），派工單逐字不變。
+function awfOpenspec(os) {
+  if (!os || typeof os.dir !== 'string' || typeof os.change !== 'string') return null
+  if (!/^[A-Za-z0-9._\/-]+$/.test(os.dir) || os.dir.split('/').some((x) => x === '..' || x === '') || !os.dir.includes('/changes/')) return null
+  if (!/^[A-Za-z0-9._-]+$/.test(os.change)) return null
+  return os
+}
+// 寫差異檔的規則（design 段與沒有 design 段的 plan 拆工用）。os 是 awfOpenspec 的結果；null 回空字串。
+function awfOpenspecDeltaRule(os, epicDir) {
+  if (!os) return ''
+  const root = `${epicDir}/${os.dir.slice(0, os.dir.lastIndexOf('/changes/'))}`
+  return `- 需求來源是 OpenSpec（變更「${os.change}」）：在 ${epicDir}/${os.dir}/specs/<能力>/spec.md 寫這次變更的差異（## ADDED Requirements／## MODIFIED Requirements；每個「### Requirement: <標題>」底下至少一個「#### Scenario: <標題>」），intent 的每條驗收條件對到一個情境。` +
+    `子任務的 spec_refs 與 acceptance 開頭寫穩定 id（<能力>/<需求代稱>#<情境代稱>，用 awf spec ids --root ${root} 查）；這個變更的每一條都要有子任務的 acceptance 對應。` +
+    `awf spec validate --root ${root} --change ${os.change} 要沒有問題。不改 proposal.md（plan 核准時已記下）。差異檔和其他設計文件一起 commit。\n`
+}
 function awfDeltaRule(recipeName, planMode) {
   return planMode === 'impact' ? awfFill(awfS()['delta.impact'], { recipe: recipeName }) : ''
 }
@@ -814,6 +830,14 @@ const FORBIDDEN = '{{FORBIDDEN_REPOS}}'.split(',').map((s) => s.trim()).filter((
 for (const f of FORBIDDEN) if (A.repo.includes(f)) throw new Error(`${f} 是禁止路徑（唯讀），不能當開發目標`)
 const EPIC_DIR = `${A.repo}/{{WORKTREES_DIR}}/${A.epic}`
 const SPEC_DIR = `${EPIC_DIR}/{{SPECS_DIR}}/${A.epic}`
+// 需求來源是 OpenSpec 時（awf next 帶 openspec：變更目錄，相對於 epic worktree）：proposal.md 就是閘門檢查的 intent，
+// 寫在 epic worktree 裡的變更目錄，跟著 feature 分支走。沒帶時派工單逐字不變
+const OSPEC = awfOpenspec(A.openspec)
+const PROPOSAL = OSPEC ? `${EPIC_DIR}/${OSPEC.dir}/proposal.md` : ''
+const OSPEC_NOTE = OSPEC
+  ? `   需求來源是 OpenSpec：intent.md 寫好後，把同樣的內容也寫進 ${PROPOSAL}（變更「${OSPEC.change}」的 proposal；目錄不存在就建）。節標題和 intent.md 一樣（awf save-run stage plan 檢查的是這份 proposal）；檔案已經存在時保留原有內容、只補缺的節，兩份的內容要一致。一起 commit。\n`
+  : ''
+const OSPEC_DELTA = awfOpenspecDeltaRule(OSPEC, EPIC_DIR)
 const PACK = typeof A.pack === 'string' && A.pack ? A.pack : ''
 const CTX = `目標 repo：${A.repo}\nepic：${A.epic}（worktree：${EPIC_DIR}，分支 {{BRANCH_PREFIX}}${A.epic}，從 ${A.base} 開）\nrun 目錄：${A.run_dir}\n需求：${A.requirement}\n${METH_NOTE}` +
   (PACK ? `\n資料包：${PACK}（工具整理好的需求、知識庫命中的行段、過去 run 的結論；先讀它）` : '') +
@@ -1163,7 +1187,7 @@ const intent = await awfAgent(
       `${SPEC_DIR}/intent.md 已經起草過，人在閘門上答了下面 ${ANSWERS.length} 條。這一輪只依答覆修改 intent：不重寫整份、不重做調研。\n` +
       `1. 在 ${EPIC_DIR}（已經存在，沿用；不要重建、不要切換主工作目錄的分支）先讀現在的 intent.md。\n` +
       `2. 逐條落實答覆：只改答覆影響到的小節，其餘原樣保留。每一條在執行紀錄寫「答覆 → 改了哪一節」；答覆不影響 intent 的寫明不用改與理由。答覆彼此矛盾、或和調研結果衝突時不要自己選，放進 open_questions（blocking）。\n` +
-      `   必要節照舊（每節一個標題，標題要逐字含節名，節下要有內容；awf save-run stage plan 會檢查）：${SECTIONS.join('、')}。\n${TRACE_NOTE}${REQ_DISP}` +
+      `   必要節照舊（每節一個標題，標題要逐字含節名，節下要有內容；awf save-run stage plan 會檢查）：${SECTIONS.join('、')}。\n${TRACE_NOTE}${REQ_DISP}${OSPEC_NOTE}` +
       `   驗收條件仍然要可驗證：每條附驗證指令或可觀察的結果，不能只寫「正常運作」「體驗良好」。\n` +
       `3. open_questions 只留答覆之後仍然沒解決的問題，已經答過的不要再問；新冒出來的 blocking 問題附 ${awfQuestionOptions(MP)} 個選項與代價。要引用調研結果時讀 artifacts 列的調研紀錄檔，不用重讀原始檔。${STAGE.guidance ? `\n   profile 的指引：${STAGE.guidance}` : ''}\n` +
       `4. commit（${commitFor('docs', A.epic)}，內容是依閘門的答覆修正 intent；結尾 {{ATTRIBUTION_LINE}}）。不 push。\n` +
@@ -1173,7 +1197,7 @@ const intent = await awfAgent(
   `1. 若 ${EPIC_DIR} 不存在：git -C "${A.repo}" worktree add {{WORKTREES_DIR}}/${A.epic} -b {{BRANCH_PREFIX}}${A.epic} ${A.base}；已存在就沿用（不要重建、不要切換主工作目錄的分支）。\n` +
   `2. 照 ${EPIC_DIR}/{{SPEC_TEMPLATES_DIR}}/intent.md（沒有範本就用這個格式：${STAGE.template || '問題、期望結果、受影響的使用者與系統、限制、待解問題'}）寫 ${SPEC_DIR}/intent.md` +
   `${(STAGE.artifacts || []).filter((a) => a !== 'intent.md').length ? `，另寫 ${(STAGE.artifacts || []).filter((a) => a !== 'intent.md').join('、')}` : ''}。\n` +
-  `   必要節（每節一個標題，標題要逐字含節名，節下要有內容；awf save-run stage plan 會檢查）：${SECTIONS.join('、')}。\n${TRACE_NOTE}${REQ_DISP}` +
+  `   必要節（每節一個標題，標題要逐字含節名，節下要有內容；awf save-run stage plan 會檢查）：${SECTIONS.join('、')}。\n${TRACE_NOTE}${REQ_DISP}${OSPEC_NOTE}` +
   `   驗收條件要寫成可驗證：每條附驗證指令或可觀察的結果，不能只寫「正常運作」「體驗良好」。\n` +
   `   這次的做法（plan_mode=${MODE}）：${modeHow}\n` +
   `3. 依據下面的調研結果：先讀 artifacts 列的調研紀錄檔（它們已經附了出處，不用重讀原始檔；要引用原文時才帶 offset／limit 讀那幾行）。每個主張附出處。待釐清問題放 open_questions（blocking 的附 ${awfQuestionOptions(MP)} 個選項與代價）。` +
@@ -1191,6 +1215,7 @@ const challenge = await awfAgent(
   `另外每一份 intent 都要檢查：必要節（${SECTIONS.join('、')}）有沒有齊、節下有沒有內容；驗收條件是否可驗證（每條要有驗證指令或可觀察的結果，不可驗證的判 refuted）；有沒有忽略調研發現的衝突。` +
   `${SD ? `另依系統設計方法（${SD.source}）的第 1 步檢查 SA：用例、限制、假設與量級有沒有寫齊，每個數字有沒有出處或標成假設（沒標的判 refuted）。` : ''}逐點判定（target_id 用 intent 的節名），不確定就判 refuted=true。` +
   `${TRACE_REFUTE}` +
+  `${OSPEC ? `需求來源是 OpenSpec：${PROPOSAL} 要存在、和 intent.md 的內容一致（不一致或缺節判 refuted，target_id 用「proposal」）。` : ''}` +
   `要查證 intent 的出處時只讀它引用的那幾行（帶 offset／limit），不重做調研。\n調研結果：\n${got.map(brief).join('\n')}${missing.length ? `\n缺件的調研角度：${missing.join('、')}（intent 若把這些角度的事實當成已確認，判 refuted）` : ''}` +
   (REVISE ? `\n\n這是修正輪：intent 剛依下面的答覆改過。另外逐條確認每一條答覆有沒有落實到 intent（target_id 用「答覆 <編號>」；沒落實、落實錯了、或答覆沒要求的地方被改掉，判 refuted=true），以及 open_questions 有沒有把已經答過的問題再問一次。${NOT_REDONE.length ? `這一輪沒有重做調研，${NOT_REDONE.join('、')} 沒有可以沿用的結論：intent 若把這些角度的事實當成已確認，判 refuted。` : ''}\n人的答覆：\n${ANSWER_LIST}` : ''),
   { label: 'challenge:intent', phase: 'Challenge', ...awfStep(MP, 'plan.challenge', NS), schema: VERDICTS },
@@ -1210,7 +1235,7 @@ if (!stages.has('design') && stages.has('build')) {
     `${tasksRule}\n` +
     `2. 子任務的 kind 只能是：${kinds.join('、') || '（這個 recipe 不允許任何子任務）'}；超出的會被擋下。\n` +
     `3. 每個子任務標 complexity（light＝改一兩個檔的機械式修改；standard＝一般實作；strong＝跨模組或有並行、安全風險）並在 complexity_reason 寫一句理由；build 段依它選模型。\n` +
-    `3a. spec_refs 指向 plan.md 時寫「plan.md#<完整小節標題>」，<完整小節標題> 是 plan.md 裡那個小節的標題照抄；標題不是子任務 id（例如「plan.md#t1」是錯的，t1 是子任務 id，不是小節標題，會被判錯）。\n` +
+    `3a. spec_refs 指向 plan.md 時寫「plan.md#<完整小節標題>」，<完整小節標題> 是 plan.md 裡那個小節的標題照抄；標題不是子任務 id（例如「plan.md#t1」是錯的，t1 是子任務 id，不是小節標題，會被判錯）。\n` +    `${OSPEC_DELTA ? `3b. ${OSPEC_DELTA.slice(2)}` : ''}` +
     `4. commit plan.md（${commitFor('docs', A.epic)}；結尾 {{ATTRIBUTION_LINE}}）。不 push。\n` +
     `payload 用 subtasks（epic=${A.epic}）。\n\n## skeptic 的判定\n${brief(challenge)}`,
     { label: 'tasks', phase: 'Tasks', agentType: NS + 'dev-spec-author', schema: SUBTASKS },

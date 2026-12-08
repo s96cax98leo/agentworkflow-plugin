@@ -276,4 +276,16 @@ export default [
   },
   lintSame('spec-lint 通過：analyze 派工單逐字相同', { code: 0, structured: false }),
   lintSame('spec-lint 通過（structured: true）：analyze 派工單逐字相同', { code: 0, structured: true }),
+  // ── OpenSpec：awf next 帶 openspec 時，spec 作者寫變更的差異檔、子任務用穩定 id；沒帶時派工單逐字不變（預設乾跑） ──
+  {
+    name: 'OpenSpec：design 派工單要求寫差異檔與穩定 id',
+    args: { openspec: { dir: 'openspec/changes/demo-999-sample', change: 'demo-999-sample' } },
+    expect: (r) => {
+      const d = r.prompts.design || ''
+      return [
+        ...(/openspec\/changes\/demo-999-sample\/specs\/<能力>\/spec\.md/.test(d) ? [] : ['design 派工單沒指到變更的差異檔']),
+        ...(/awf spec validate --root \S+\/openspec --change demo-999-sample/.test(d) ? [] : ['design 派工單沒帶 awf spec validate']),
+      ]
+    },
+  },
 ]

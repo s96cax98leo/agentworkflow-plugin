@@ -2,6 +2,21 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.8] - 2026-12-08
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+- 需求來源是 OpenSpec、plan 段已經被判 invalid 的 run：升級後用 `awf next --run <run> --stage plan` 重跑 plan。
+
+### 修正
+
+- 需求來源設成 OpenSpec 時，開了 worktree 的 SDLC run 的 plan 段一定被判 invalid（intent 寫在 worktree，檢查卻只到專案根目錄找 `proposal.md`）。現在：
+  - 檢查先到 run 的 worktree 找這次的變更，找不到才看專案根目錄；兩邊都沒有時，錯誤訊息列出找過的位置。
+  - plan 段除了 `intent.md`，也把同樣的內容寫進 worktree 裡變更的 `proposal.md`；design 段寫變更的差異檔，子任務用規格層的 id。
+  - 本機的合併閘門（帶 run.json）也先找 worktree。CI 的合併閘門照舊只讀受保護的 base 分支：只在 PR 裡新增的變更會被擋，要用 CI 閘門就先把變更合進 base。
+- 沒用 OpenSpec 時行為完全不變。
+
 ## [1.2.7] - 2026-12-06
 
 ### 升級
