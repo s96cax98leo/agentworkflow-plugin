@@ -2,6 +2,20 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.12] - 2026-12-09
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+- design 段因「任務拆分和設計文件的子任務對不上」（子任務寫 `spec.md#…`）卡住的 run：升級後重跑 `awf next --run <run>`，同樣的寫法不會再被擋。
+- 先前 init 留下的 `.mcp.json.example`、`.mcp.README.md` 沒有用到的話可以刪掉；升級不會自動刪。
+
+### 修正
+
+- **同一題不再問好幾次**：plan 閘門上文字相同的問題只列一次；調研時各角度提出的疑問已由 intent 收斂成要問你的問題，不再另外重列。「spec 要放哪個目錄」這類問題也會被認成技術設定，不原樣問你。
+- **子任務對應不再誤擋**：子任務寫成 `spec.md#驗收條件` 這種指向 spec 小節的寫法，不會再被當成錯的規格 id 而擋在閘門；寫錯規格 id 的情況，design 會在交件前自己發現並修正。
+- **`awf init` 不再留下 MCP 範例檔**：沒加 `--with-mcp` 時，不會產生 `.mcp.json.example`、`.mcp.README.md`。
+
 ## [1.2.11] - 2026-12-08
 
 ### 升級
