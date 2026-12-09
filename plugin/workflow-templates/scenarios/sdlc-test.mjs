@@ -28,6 +28,49 @@ const shapeCase = ([name, args, key]) => ({
 export default [
     extScenario('ext:db3'),
     {
+      name: '補驗看畫面的條目：設計審查有交件 → 派 verify-ui、只改判原本 not_verifiable 的條目',
+      args: { has_ui: true, has_security: false },
+      fakes: {
+        'verify#1': CRIT([crit('A1', 'pass'), crit('U1', 'not_verifiable')]),
+        'verify-ui': CRIT([crit('U1', 'pass'), crit('A1', 'fail')]),
+      },
+      expect: (r) => {
+        const o = r.out || {}
+        const c = Object.fromEntries(((o.verifier || {}).payload || { criteria: [] }).criteria.map((x) => [x.id, x.result]))
+        return [
+          ...(r.labels.includes('verify-ui') ? [] : [`要派 verify-ui：${r.labels.join(',')}`]),
+          ...(c.U1 === 'pass' && c.A1 === 'pass' ? [] : [`U1 要改判 pass、A1 不能被補驗改掉：${JSON.stringify(c)}`]),
+          ...(o.ui_recheck && o.ui_recheck.changed.length === 1 ? [] : [`ui_recheck 要記 1 條改判：${JSON.stringify(o.ui_recheck)}`]),
+          ...(o.halted ? [`不該中斷：${o.halt_reason}`] : []),
+        ]
+      },
+    },
+    {
+      name: '補驗看畫面的條目：HEAD 不同 → 不採用、維持 not_verifiable',
+      args: { has_ui: true, has_security: false },
+      fakes: {
+        'verify#1': CRIT([crit('U1', 'not_verifiable')]),
+        'verify-ui': atCommit(CRIT([crit('U1', 'pass')]), 'def9999'),
+      },
+      expect: (r) => {
+        const o = r.out || {}
+        const u = (((o.verifier || {}).payload || { criteria: [] }).criteria.find((x) => x.id === 'U1') || {}).result
+        return [
+          ...(u === 'not_verifiable' ? [] : [`HEAD 不同不能改判：${u}`]),
+          ...(o.ui_recheck && o.ui_recheck.head_mismatch ? [] : [`要記 head_mismatch：${JSON.stringify(o.ui_recheck)}`]),
+        ]
+      },
+    },
+    {
+      name: '補驗看畫面的條目：沒有設計審查 → 不派 verify-ui、回傳沒有 ui_recheck',
+      args: { has_ui: false, has_security: false },
+      fakes: { 'verify#1': CRIT([crit('U1', 'not_verifiable')]) },
+      expect: (r) => [
+        ...(r.labels.includes('verify-ui') ? [`沒有設計審查不該補驗：${r.labels.join(',')}`] : []),
+        ...(r.out && 'ui_recheck' in r.out ? ['不該有 ui_recheck'] : []),
+      ],
+    },
+    {
       name: '分片驗證＋平行修正',
       args: { sub_plans: SUB_PLANS },
       fakes: {

@@ -1123,6 +1123,36 @@ if (first.problem || reviewMissing.length) {
   return finish(first.combined, { halted: true, halt_reason: `${why}，停下交人`, missing: missingAll })
 }
 
+// 補驗看畫面的條目：第一輪有 not_verifiable、而且同一段的設計審查有交件時，派 verifier 只補驗這些條目一次
+// （它自己試無頭瀏覽器，或親自開設計審查的截圖核對）。只採用「同一個 HEAD、原本是 not_verifiable、id 對得上」的結果，
+// 其餘一律維持原判；補驗缺件或 HEAD 不同時結果不變。判定仍由 verifier 做，沒有設計審查時派工與回傳逐字不變。
+const DR_AT = DO_UI ? reviewLabels.indexOf('design-review') : -1
+const NV_IDS = DR_AT >= 0 && reviews[DR_AT] && first.combined ? (first.combined.payload.criteria || []).filter((c) => c.result === 'not_verifiable').map((c) => c.id) : []
+let uiRecheck = null
+if (NV_IDS.length) {
+  const head0 = String(first.combined.payload.commit || '')
+  const uv = await awfAgent(
+    `${CTX}\n\n## 派工單（補驗：第一輪判 not_verifiable 的條目）\n條目：${JSON.stringify(NV_IDS)}（id 照原文）。同一段的設計審查已經用瀏覽器實測過畫面：紀錄在 ${SPEC}/design-review.md，截圖在 ${SPEC}/evidence/。\n` +
+    `先確認 ${EPIC_DIR} 的 HEAD 仍是 ${head0 || '第一輪驗的 commit'}，不是就全部維持 not_verifiable。要看畫面的條目：先自己用可用的無頭瀏覽器實測（Playwright、Puppeteer 等，用 Bash 跑）；開不了時，親自打開設計審查的截圖與紀錄核對，畫面確實顯示這條條件才判 pass，evidence 寫出處檔名與看到的內容；設計審查沒涵蓋、或只有原始碼佐證，維持 not_verifiable。不是看畫面的條目照原本的方式重驗。\n` +
+    `只回這些條目，payload 用 criteria，commit 填驗證當下的 HEAD；紀錄寫 ${SPEC}/verifier-ui.md（只寫這個檔）。`,
+    { label: 'verify-ui', phase: 'Verify', agentType: NS + 'dev-verifier', schema: CRITERIA },
+  )
+  const uh = uv && uv.payload ? String(uv.payload.commit || '') : ''
+  const same = !!head0 && !!uh && (head0.startsWith(uh) || uh.startsWith(head0))
+  const got = new Map(same ? (uv.payload.criteria || []).filter((c) => NV_IDS.includes(c.id)).map((c) => [c.id, c]) : [])
+  const changed = []
+  if (got.size) {
+    first.combined.payload.criteria = first.combined.payload.criteria.map((c) => {
+      const g = c.result === 'not_verifiable' ? got.get(c.id) : null
+      if (!g || g.result === c.result) return c
+      changed.push({ id: c.id, from: c.result, to: g.result })
+      return { ...c, result: g.result, evidence: `補驗（verifier-ui.md）：${String(g.evidence || '').slice(0, 280)}`, command: g.command || c.command }
+    })
+  }
+  uiRecheck = { ids: NV_IDS, changed, ...(uv ? {} : { missing: true }), ...(uv && !same ? { head_mismatch: true } : {}) }
+  log(`補驗看畫面的條目 ${NV_IDS.length} 條：改判 ${changed.length} 條${uv ? (same ? '' : '（HEAD 不同，不採用）') : '（缺件，維持原判）'}`)
+}
+
 const fixBrief = (failed, cheats) => `測試失敗就改程式、不改測試，不加 skip／retry、不放寬斷言。\n失敗：${JSON.stringify(failed)}\n反作弊發現：${JSON.stringify(cheats)}`
 async function fixSerial(round, failed, cheats) {
   return awfAgent(
@@ -1205,4 +1235,4 @@ for (let round = 1; round <= MAX_FIX && state.combined; round++) {
   if (state.problem) return finish(state.combined, { halted: true, halt_reason: state.problem, missing: state.missing || [] })
 }
 
-return finish(state.combined, { halted: false, missing: [] })
+return finish(state.combined, { halted: false, missing: [], ...(uiRecheck ? { ui_recheck: uiRecheck } : {}) })
