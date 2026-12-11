@@ -66,7 +66,7 @@ function awfText() {
     'commit.repo': 'commit 訊息照目標 repo 的慣例',
     'ext.heading': '## 派工單（擴充 agent：{name}）',
     'ext.body': '只讀不改：不改程式、測試與 spec，不 push、不對 GitHub 寫入。詳細結果寫到 {run_dir}/ext-{name}.md。payload 用 findings（lens={name}）：每則附 0–1 信心與嚴重度；會擋住上線或合併的列 blocker／important（會擋住政策核准），其餘列 nit／info。',
-    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；某個子任務完成前一定會紅的檢查（例如等它換掉的截圖）寫在那個子任務的 expected_red，整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
+    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；由後面子任務修好的紅燈（例如等它換掉的截圖、等它重錄的基準），逐字寫進負責修的那個子任務的 expected_red，不寫在造成它的子任務（造成者一合進整合分支就不再列出）；整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
     'subtask.no_test_first': '這個 profile 不要求測試先行：test 子任務會在實作完成後才做，code 子任務不要依賴 test 子任務。例外：必須先於實作的測試可以被 code 子任務 depends_on、build 會排在前面。',
     'sd.head': '- 系統設計（SA／SD，方法出處：{source}）：\n',
     'sd.steps': '  步驟：{steps}\n',
@@ -536,7 +536,7 @@ async function challengeList(list, o) {
 }
 /*@end*/
 
-const CRITERIA = /*@schema:criteria*/ {"type":"object","required":["status","summary","artifacts","evidence","confidence","open_questions","derived_work","payload"],"properties":{"status":{"type":"string","enum":["done","blocked","needs_decision"]},"summary":{"type":"string","minLength":1,"maxLength":400},"artifacts":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","required":["claim","source","result"],"properties":{"claim":{"type":"string"},"source":{"type":"string"},"result":{"type":"string","maxLength":300}}}},"confidence":{"type":"number","minimum":0,"maximum":1},"open_questions":{"type":"array","items":{"type":"object","required":["question","blocking","options","recommendation","default_applied"],"properties":{"question":{"type":"string"},"blocking":{"type":"boolean"},"why_blocking":{"type":"string"},"options":{"type":"array","items":{"type":"object","required":["choice","cost"],"properties":{"choice":{"type":"string"},"cost":{"type":"string"}}}},"recommendation":{"type":"string"},"risk":{"type":"string","enum":["low","high"]},"default_applied":{"type":"string"}}}},"derived_work":{"type":"array","items":{"type":"string"}},"payload":{"type":"object","required":["commit","scope_covered","scope_skipped","criteria"],"properties":{"commit":{"type":"string"},"scope_covered":{"type":"string"},"scope_skipped":{"type":"string"},"criteria":{"type":"array","minItems":1,"items":{"type":"object","required":["id","criterion","command","result","evidence"],"properties":{"id":{"type":"string"},"criterion":{"type":"string"},"command":{"type":"string"},"result":{"type":"string","enum":["pass","fail","not_verifiable"]},"evidence":{"type":"string"},"repro":{"type":"string"},"reuse_prior":{"type":"boolean"},"evidence_commit":{"type":"string"},"evidence_tree":{"type":"string"},"not_verified":{"type":"object","required":["reason"],"properties":{"reason":{"type":"string","enum":["no_declared_paths","outside_declared","no_prior_evidence","prior_untrusted","result_changed","tree_unavailable","diff_failed"]},"files":{"type":"array","items":{"type":"string"}},"omitted":{"type":"integer","minimum":0}}}}}},"anti_cheat":{"type":"array","items":{"type":["string","object"],"required":["kind"],"properties":{"kind":{"type":"string","enum":["finding","clean"]},"where":{"type":"string"},"note":{"type":"string"}}}}}}}} /*@end*/
+const CRITERIA = /*@schema:criteria*/ {"type":"object","required":["status","summary","artifacts","evidence","confidence","open_questions","derived_work","payload"],"properties":{"status":{"type":"string","enum":["done","blocked","needs_decision"]},"summary":{"type":"string","minLength":1,"maxLength":400},"artifacts":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","required":["claim","source","result"],"properties":{"claim":{"type":"string"},"source":{"type":"string"},"result":{"type":"string","maxLength":300}}}},"confidence":{"type":"number","minimum":0,"maximum":1},"open_questions":{"type":"array","items":{"type":"object","required":["question","blocking","options","recommendation","default_applied"],"properties":{"question":{"type":"string"},"blocking":{"type":"boolean"},"why_blocking":{"type":"string"},"options":{"type":"array","items":{"type":"object","required":["choice","cost"],"properties":{"choice":{"type":"string"},"cost":{"type":"string"}}}},"recommendation":{"type":"string"},"risk":{"type":"string","enum":["low","high"]},"default_applied":{"type":"string"}}}},"derived_work":{"type":"array","items":{"type":"string"}},"payload":{"type":"object","required":["commit","scope_covered","scope_skipped","criteria"],"properties":{"commit":{"type":"string"},"scope_covered":{"type":"string"},"scope_skipped":{"type":"string"},"criteria":{"type":"array","minItems":1,"items":{"type":"object","required":["id","criterion","command","result","evidence"],"properties":{"id":{"type":"string"},"criterion":{"type":"string"},"command":{"type":"string"},"result":{"type":"string","enum":["pass","fail","not_verifiable"]},"evidence":{"type":"string"},"repro":{"type":"string"},"fix_target":{"type":"string","enum":["product","acceptance_test"]},"fix_reason":{"type":"string"},"reuse_prior":{"type":"boolean"},"evidence_commit":{"type":"string"},"evidence_tree":{"type":"string"},"not_verified":{"type":"object","required":["reason"],"properties":{"reason":{"type":"string","enum":["no_declared_paths","outside_declared","no_prior_evidence","prior_untrusted","result_changed","tree_unavailable","diff_failed"]},"files":{"type":"array","items":{"type":"string"}},"omitted":{"type":"integer","minimum":0}}}}}},"anti_cheat":{"type":"array","items":{"type":["string","object"],"required":["kind"],"properties":{"kind":{"type":"string","enum":["finding","clean"]},"where":{"type":"string"},"note":{"type":"string"}}}}}}}} /*@end*/
 const FINDINGS = /*@schema:findings*/ {"type":"object","required":["status","summary","artifacts","evidence","confidence","open_questions","derived_work","payload"],"properties":{"status":{"type":"string","enum":["done","blocked","needs_decision"]},"summary":{"type":"string","minLength":1,"maxLength":400},"artifacts":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","required":["claim","source","result"],"properties":{"claim":{"type":"string"},"source":{"type":"string"},"result":{"type":"string","maxLength":300}}}},"confidence":{"type":"number","minimum":0,"maximum":1},"open_questions":{"type":"array","items":{"type":"object","required":["question","blocking","options","recommendation","default_applied"],"properties":{"question":{"type":"string"},"blocking":{"type":"boolean"},"why_blocking":{"type":"string"},"options":{"type":"array","items":{"type":"object","required":["choice","cost"],"properties":{"choice":{"type":"string"},"cost":{"type":"string"}}}},"recommendation":{"type":"string"},"risk":{"type":"string","enum":["low","high"]},"default_applied":{"type":"string"}}}},"derived_work":{"type":"array","items":{"type":"string"}},"payload":{"type":"object","required":["lens","findings"],"properties":{"lens":{"type":"string"},"findings":{"type":"array","items":{"type":"object","required":["id","severity","claim","location","recommendation","confidence"],"properties":{"id":{"type":"string"},"severity":{"type":"string","enum":["important","nit","pre_existing","info","blocker","should_fix"]},"claim":{"type":"string"},"location":{"type":"string"},"recommendation":{"type":"string"},"confidence":{"type":"number","minimum":0,"maximum":1},"quote":{"type":"string"}}}}}}}} /*@end*/
 const BUILD = /*@schema:build-result*/ {"type":"object","required":["status","summary","artifacts","evidence","confidence","open_questions","derived_work","payload"],"properties":{"status":{"type":"string","enum":["done","blocked","needs_decision"]},"summary":{"type":"string","minLength":1,"maxLength":400},"artifacts":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","required":["claim","source","result"],"properties":{"claim":{"type":"string"},"source":{"type":"string"},"result":{"type":"string","maxLength":300}}}},"confidence":{"type":"number","minimum":0,"maximum":1},"open_questions":{"type":"array","items":{"type":"object","required":["question","blocking","options","recommendation","default_applied"],"properties":{"question":{"type":"string"},"blocking":{"type":"boolean"},"why_blocking":{"type":"string"},"options":{"type":"array","items":{"type":"object","required":["choice","cost"],"properties":{"choice":{"type":"string"},"cost":{"type":"string"}}}},"recommendation":{"type":"string"},"risk":{"type":"string","enum":["low","high"]},"default_applied":{"type":"string"}}}},"derived_work":{"type":"array","items":{"type":"string"}},"payload":{"type":"object","required":["task_id","branch","commits","files_changed","tests"],"properties":{"task_id":{"type":"string"},"branch":{"type":"string"},"worktree":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"files_changed":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"object","required":["command","result"],"properties":{"command":{"type":"string"},"result":{"type":"string","enum":["pass","fail","red_as_expected","not_run"]},"summary":{"type":"string"}}}},"sync":{"type":"object","required":["strategy","conflicts"],"properties":{"strategy":{"type":"string","enum":["none","rebase","merge","transit"]},"behind":{"type":"integer","minimum":0},"published":{"type":"boolean"},"conflicts":{"type":"array","items":{"type":"string"}},"transit_branch":{"type":["string","null"]},"head_branch":{"type":"string"},"head_sha":{"type":"string"},"halted":{"type":"boolean"},"reason":{"type":"string"}}},"conflicts":{"type":"array","items":{"type":"object","required":["file","kind","resolution"],"properties":{"file":{"type":"string"},"kind":{"type":"string","enum":["mechanical","seam","judgement","implicit_compile","implicit_behavior","generated"]},"resolution":{"type":"string"}}}}}}}} /*@end*/
 
@@ -861,6 +861,10 @@ const PRE_COMMIT = awfPreCommit(MP).trimEnd()
 // 快速檢查（profile 的 conventions.quick_check）：沒設或不合法是空字串；只放進修正輪的派工單，排在提交前檢查之前，驗證輪與審查不帶
 const QUICK_CHECK = awfQuickCheck(MP).trimEnd()
 const RUN_BRIEF = '跑測試與 verify 指令一律用 awf run-brief -- <指令>，執行紀錄附它印出的完整 log 路徑。'
+// 子計劃分片只驗自己的範圍（只接在 verifyShard 的子計劃分片分支；整合分片與單一 verifier 不帶）
+const SHARD_SCOPE_NOTE = '只驗這一片範圍的條目，用這一片範圍的測試與檢查；除非該條驗收條件本身要求，否則不另外跑全套測試、全 repo 的檢查，也不做派工單沒要求的重複壓測；完整測試由整合分片負責。'
+// fail 條目的根因若是驗收測試本身和已核准的 spec 不一致（不是產品程式錯），要標 fix_target，修正輪才會改派驗收測試作者
+const FIX_TARGET_NOTE = '\nfail 條目的根因若是驗收測試本身和已核准的 spec 不一致（不是產品程式錯），填 fix_target: "acceptance_test" 與 fix_reason（規格哪一條與測試哪裡不一致）；其他情況不要填。'
 const EPIC_DIR = `${A.repo}/{{WORKTREES_DIR}}/${A.epic}`
 // sdlc-sync 走中轉分支後 head 換成中轉分支，用 args.branch 帶進來
 const BRANCH = A.branch || `{{BRANCH_PREFIX}}${A.epic}`
@@ -927,7 +931,7 @@ const BASELINE_NOTE = BD
 // 需求來源是 OpenSpec 時（awf next 帶 openspec）：逐條結果用規格層的穩定 id。沒帶時派工單逐字不變
 const OSPEC_TEST = awfOpenspecTestRule(awfOpenspec(A.openspec), EPIC_DIR)
 const verifyAll = (round) => awfAgent(
-  `${CTX}\n\n## 派工單（驗證，第 ${round} 輪）\n在 ${EPIC_DIR} 的目前 HEAD 驗證 ${CRIT_SRC}。${HOW}${MODES_TEXT}\n${RUN_BRIEF}\n不論 profile 怎麼寫，都要對 diff 做反作弊檢查，照範本寫 ${SPEC}/verifier.md（repo 有 verifier 檢查腳本就跑）。payload 用 criteria。` + OSPEC_TEST + REUSE_NOTE + EXC_NOTE + BASELINE_NOTE + packNote('all'),
+  `${CTX}\n\n## 派工單（驗證，第 ${round} 輪）\n在 ${EPIC_DIR} 的目前 HEAD 驗證 ${CRIT_SRC}。${HOW}${MODES_TEXT}\n${RUN_BRIEF}\n不論 profile 怎麼寫，都要對 diff 做反作弊檢查，照範本寫 ${SPEC}/verifier.md（repo 有 verifier 檢查腳本就跑）。payload 用 criteria。` + OSPEC_TEST + REUSE_NOTE + EXC_NOTE + BASELINE_NOTE + packNote('all') + FIX_TARGET_NOTE,
   { label: `verify#${round}`, phase: 'Verify', agentType: NS + 'dev-verifier', schema: CRITERIA },
 )
 const verifyShard = (sh, round, again) => awfAgent(
@@ -935,9 +939,9 @@ const verifyShard = (sh, round, again) => awfAgent(
   (again ? '上一次各分片驗到的 HEAD 不一樣（驗證途中分支多了 commit），這次全部重驗：開工先記下 HEAD，驗完再確認 HEAD 沒變。\n' : '') +
   `在 ${EPIC_DIR} 的目前 HEAD 驗證 ${sh.spec} 的驗收條件（條目 id 照原文，不要改名）。${HOW}${MODES_TEXT}\n${RUN_BRIEF}\n` +
   (sh.owns
-    ? `反作弊檢查只看這個子計劃範圍內的 diff（git diff ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}...HEAD -- ${sh.owns.join(' ')}）。\n`
+    ? `反作弊檢查只看這個子計劃範圍內的 diff（git diff ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}...HEAD -- ${sh.owns.join(' ')}）。\n${SHARD_SCOPE_NOTE}\n`
     : `這是整合分片：驗證跨子計劃的整合驗收條件，反作弊檢查看整條 diff（git diff ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}...HEAD）。\n`) +
-  `報告寫到 ${sh.report}（只寫這個檔）。payload 用 criteria，commit 填驗證當下的 HEAD。` + OSPEC_TEST + REUSE_NOTE + EXC_NOTE + (sh.owns ? '' : BASELINE_NOTE) + packNote(sh.id),
+  `報告寫到 ${sh.report}（只寫這個檔）。payload 用 criteria，commit 填驗證當下的 HEAD。` + OSPEC_TEST + REUSE_NOTE + EXC_NOTE + (sh.owns ? '' : BASELINE_NOTE) + packNote(sh.id) + FIX_TARGET_NOTE,
   { label: `verify:${sh.id}#${round}${again ? 'r' : ''}`, phase: 'Verify', agentType: NS + 'dev-verifier', schema: CRITERIA },
 )
 
@@ -1110,9 +1114,13 @@ EXT.forEach((e) => jobs.push(extJob(e, `${CTX}\n驗證對象：${EPIC_DIR} 的�
 const [first, ...reviews] = await parallel(jobs)
 
 const fixes = []
+// 修正輪改派驗收測試作者的紀錄（fixAt 寫）：改到的檔、已記進 fixes 的結果、有沒有派過
+const atFiles = []
+const atSet = new Set()
+let atUsed = false
 const finish = (current, extra) => {
   const summary = current ? (current.payload.criteria || []).reduce((m, c) => (m[c.result] = (m[c.result] || 0) + 1, m), {}) : null
-  return { stage: 'test', gate: '驗證結果確認（fail 或 not_verifiable 由人決定）', verifier: current, verifier_shards: shardRuns, ...(lastMerge && current ? { verifier_merge: lastMerge } : {}), reviews: reviews.filter(Boolean), fixes, summary, recipe: RECIPE, next: extra.halted ? null : `驗證結果確認後跑 sdlc-${NEXT_OF('test')}`, ...(EXC_LIST.length ? { exceptions_given: EXC_LIST } : {}), ...extra, trace: awfTrace() }
+  return { stage: 'test', gate: '驗證結果確認（fail 或 not_verifiable 由人決定）', verifier: current, verifier_shards: shardRuns, ...(lastMerge && current ? { verifier_merge: lastMerge } : {}), reviews: reviews.filter(Boolean), fixes, summary, recipe: RECIPE, next: extra.halted ? null : `驗證結果確認後跑 sdlc-${NEXT_OF('test')}`, ...(EXC_LIST.length ? { exceptions_given: EXC_LIST } : {}), ...(atUsed ? { needs_exception: atFiles } : {}), ...extra, trace: awfTrace() }
 }
 if (!first) return finish(null, { halted: true, halt_reason: 'verify#1 缺件：驗證沒有回傳結果，停下交人', missing: ['verify#1'] })
 // 缺件不是「沒有發現」（rules.md 規則 26）：設計、安全審查或擴充 agent 缺件時，不能讓閘門以為「審過、沒有發現」
@@ -1154,7 +1162,28 @@ if (NV_IDS.length) {
 }
 
 const fixBrief = (failed, cheats) => `測試失敗就改程式、不改測試，不加 skip／retry、不放寬斷言。\n失敗：${JSON.stringify(failed)}\n反作弊發現：${JSON.stringify(cheats)}`
-async function fixSerial(round, failed, cheats) {
+// 修正輪的改派：fix_target 是 acceptance_test 而且 fix_reason 是非空字串的條目派驗收測試作者，其餘（沒填、值不合法、理由空）照舊派 dev-implementer
+const isAtFix = (c) => c && c.fix_target === 'acceptance_test' && typeof c.fix_reason === 'string' && c.fix_reason.trim() !== ''
+const atBrief = (failed) => `只改失敗條目指到的驗收測試，讓它和已核准的 spec 一致；不加 skip／retry、不刪條目、不放寬斷言。改動要使用者用 awf exception add 記例外，沒有例外時 test 段不會通過。\n失敗：${JSON.stringify(failed)}`
+async function fixAt(label, head, failed, tail) {
+  atUsed = true
+  const r = await awfAgent(
+    `${CTX}\n\n## 派工單（${head}，驗收測試過時）\n${atBrief(failed)}\n${tail}`,
+    { label, phase: 'Fix', agentType: NS + 'dev-acceptance-tester', schema: BUILD },
+  )
+  fixes.push(r)
+  if (r) atSet.add(r)
+  if (r && r.payload && Array.isArray(r.payload.files_changed)) r.payload.files_changed.forEach((f) => { if (!atFiles.includes(f)) atFiles.push(f) })
+  return r
+}
+async function fixSerial(round, failedAll, cheats) {
+  const atFailed = failedAll.filter(isAtFix)
+  const failed = failedAll.filter((c) => !isAtFix(c))
+  let atRes = null
+  if (atFailed.length) {
+    atRes = await fixAt(`fix-at#${round}`, `修正第 ${round} 輪`, atFailed, `在 ${EPIC_DIR}（${BRANCH}）修；修完 commit（${commitFor('fix', A.epic)}）。\n${RUN_BRIEF}\npayload 用 build-result（task_id=fix-at${round}、branch=${BRANCH}、worktree=${EPIC_DIR}）。`)
+    if (!atRes || atRes.status !== 'done' || (!failed.length && !cheats.length)) return atRes
+  }
   return awfAgent(
     `${CTX}\n\n## 派工單（修正第 ${round} 輪）\n在 ${EPIC_DIR}（${BRANCH}）修正下列失敗；${fixBrief(failed, cheats)}\n修完 commit（${commitFor('fix', A.epic)}）。\n${QUICK_CHECK ? QUICK_CHECK + '\n' : ''}${PRE_COMMIT ? PRE_COMMIT + '\n' : ''}${RUN_BRIEF}\npayload 用 build-result（task_id=fix${round}、branch=${BRANCH}、worktree=${EPIC_DIR}）。`,
     { label: `fix#${round}`, phase: 'Fix', agentType: NS + 'dev-implementer', schema: BUILD },
@@ -1166,18 +1195,27 @@ async function fixParallel(round, groups) {
   // 修正分支的命名：profile 的 conventions.branch.patterns.fix（沒寫或不合法用 <prefix><epic>--fix<round>-<group>）；worktree 目錄名不變
   const brOf = (g) => awfBranch(MP, 'fix', { prefix: '{{BRANCH_PREFIX}}', epic: A.epic, round, group: g.id })
   const wtOf = (g) => `${A.repo}/{{WORKTREES_DIR}}/${A.epic}--fix${round}-${g.id}`
-  const res = await parallel(groups.map((g) => () => {
+  const res = await parallel(groups.map((g) => async () => {
     const br = brOf(g)
     const wt = wtOf(g)
+    const atFailed = g.failed.filter(isAtFix)
+    const prodFailed = g.failed.filter((c) => !isAtFix(c))
+    const wtLine = `在自己的 worktree 修：git -C "${A.repo}" worktree add {{WORKTREES_DIR}}/${A.epic}--fix${round}-${g.id} -b ${br} ${BRANCH}（已存在就沿用）。worktree：${wt}。\n只能改這些範圍：${g.owns.join('、')}。修正需要改範圍外的檔案時不要改，以 needs_decision 回報。\n`
+    const atP = atFailed.length
+      ? () => fixAt(`fix-at:${g.id}#${round}`, `修正第 ${round} 輪，子計劃 ${g.id}`, atFailed, `其他子計劃的失敗由別的 agent 同時修，你只負責這一個。\n${wtLine}修完 commit（${commitFor('fix', A.epic)}）。\n${RUN_BRIEF}\npayload 用 build-result（task_id=fix-at${round}-${g.id}、branch=${br}、worktree=${wt}）。`)
+      : null
+    if (atP && !prodFailed.length && !g.cheats.length) return atP()
+    const atFirst = atP ? await atP() : null
+    if (atP && (!atFirst || atFirst.status !== 'done')) return atFirst
     return awfAgent(
       `${CTX}\n\n## 派工單（修正第 ${round} 輪，子計劃 ${g.id}）\n其他子計劃的失敗由別的 agent 同時修，你只負責這一個。\n` +
       `在自己的 worktree 修：git -C "${A.repo}" worktree add {{WORKTREES_DIR}}/${A.epic}--fix${round}-${g.id} -b ${br} ${BRANCH}（已存在就沿用）。worktree：${wt}。\n` +
-      `只能改這些範圍：${g.owns.join('、')}。修正需要改範圍外的檔案時不要改，以 needs_decision 回報。\n${fixBrief(g.failed, g.cheats)}\n` +
+      `只能改這些範圍：${g.owns.join('、')}。修正需要改範圍外的檔案時不要改，以 needs_decision 回報。\n${fixBrief(prodFailed, g.cheats)}\n` +
       `修完 commit（${commitFor('fix', A.epic)}）。${QUICK_CHECK ? '\n' + QUICK_CHECK : ''}${PRE_COMMIT ? '\n' + PRE_COMMIT + '\n' : QUICK_CHECK ? '\n' : ''}${RUN_BRIEF}\npayload 用 build-result（task_id=fix${round}-${g.id}、branch=${br}、worktree=${wt}）。`,
       { label: `fix:${g.id}#${round}`, phase: 'Fix', agentType: NS + 'dev-implementer', schema: BUILD },
     )
   }))
-  fixes.push(...res)
+  fixes.push(...res.filter((r) => !atSet.has(r)))
   const ok = res.filter((r) => r && r.status === 'done')
   const left = groups.map((g, i) => ({ group: g.id, label: `fix:${g.id}#${round}`, branch: brOf(g), worktree: wtOf(g), result: res[i] ? res[i].status : 'no_result' }))
   if (ok.length < groups.length) {
@@ -1221,11 +1259,11 @@ for (let round = 1; round <= MAX_FIX && state.combined; round++) {
     fix = par.ir
     if (rest.failed.length || rest.cheats.length) {
       fix = await fixSerial(round, rest.failed, rest.cheats)
-      fixes.push(fix)
+      if (!atSet.has(fix)) fixes.push(fix)
     }
   } else {
     fix = await fixSerial(round, failed, cheats)
-    fixes.push(fix)
+    if (!atSet.has(fix)) fixes.push(fix)
   }
   // 修正缺件或沒交 done：不能當成「修好了」或默默停在 fail，停下交人
   if (!fix) return finish(current, { halted: true, halt_reason: `fix#${round} 缺件：修正沒有回傳結果，停下交人`, missing: [`fix#${round}`] })

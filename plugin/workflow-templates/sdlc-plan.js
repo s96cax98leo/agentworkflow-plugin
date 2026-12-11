@@ -69,7 +69,7 @@ function awfText() {
     'commit.repo': 'commit 訊息照目標 repo 的慣例',
     'ext.heading': '## 派工單（擴充 agent：{name}）',
     'ext.body': '只讀不改：不改程式、測試與 spec，不 push、不對 GitHub 寫入。詳細結果寫到 {run_dir}/ext-{name}.md。payload 用 findings（lens={name}）：每則附 0–1 信心與嚴重度；會擋住上線或合併的列 blocker／important（會擋住政策核准），其餘列 nit／info。',
-    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；某個子任務完成前一定會紅的檢查（例如等它換掉的截圖）寫在那個子任務的 expected_red，整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
+    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；由後面子任務修好的紅燈（例如等它換掉的截圖、等它重錄的基準），逐字寫進負責修的那個子任務的 expected_red，不寫在造成它的子任務（造成者一合進整合分支就不再列出）；整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
     'subtask.no_test_first': '這個 profile 不要求測試先行：test 子任務會在實作完成後才做，code 子任務不要依賴 test 子任務。例外：必須先於實作的測試可以被 code 子任務 depends_on、build 會排在前面。',
     'sd.head': '- 系統設計（SA／SD，方法出處：{source}）：\n',
     'sd.steps': '  步驟：{steps}\n',
@@ -1038,6 +1038,8 @@ const MODE_TASKS = {
     : '這個 profile 不要求測試先行：修正的子任務不依賴測試；另拆一個補回歸測試的子任務（kind=test，重現這次的問題，修正合進來後要通過）。',
 }
 const USER_TASKS_RULE = PLAN_MODES[MODE] && PLAN_MODES[MODE].tasks_rule
+const OWNS_GUARD_NOTE = 'team agent 寫不到的檔（.claude/teams/、.claude/workflows/、.claude/flows/、.wf/、methodology.json、guard.config.json、.github/workflows/）不放進任何子任務的 owns，改列成人做的事項（寫在 plan.md 與 open_questions）。'
+const REGEN_RULE = '修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。'
 const tasksRule = (typeof USER_TASKS_RULE === 'string' && USER_TASKS_RULE.trim() && USER_TASKS_RULE.length <= 2000) ? USER_TASKS_RULE : (Object.prototype.hasOwnProperty.call(MODE_TASKS, MODE) ? MODE_TASKS[MODE] : '')
 
 // ── 調研角度：依 recipe.research_angles 從角度表挑；mode 專屬的 ask 優先。locate=false 的角度不查檔案（例如查上游 PR），不分兩段 ──
@@ -1267,7 +1269,7 @@ if (!stages.has('design') && stages.has('build')) {
   const tasks = await awfAgent(
     `${CTX}${RECIPE_NOTE}\n\n## 派工單（拆子任務：recipe ${recipe.name} 沒有 design 段）\n` +
     `1. 讀 ${SPEC_DIR}/intent.md 與 skeptic 的判定（下面），在同目錄寫 ${SPEC_DIR}/plan.md：子任務、每個子任務獨佔的檔案（owns，不能重疊）、相依與驗收（對應 intent 的驗收條件，寫成可驗證的指令）。` +
-    `${tasksRule}\n` +
+    `${tasksRule}${REGEN_RULE}${awfSubtaskRules(MP)}${OWNS_GUARD_NOTE}\n` +
     `2. 子任務的 kind 只能是：${kinds.join('、') || '（這個 recipe 不允許任何子任務）'}；超出的會被擋下。\n` +
     `3. 每個子任務標 complexity（light＝改一兩個檔的機械式修改；standard＝一般實作；strong＝跨模組或有並行、安全風險）並在 complexity_reason 寫一句理由；build 段依它選模型。\n` +
     `3a. spec_refs 指向 plan.md 時寫「plan.md#<完整小節標題>」，<完整小節標題> 是 plan.md 裡那個小節的標題照抄；標題不是子任務 id（例如「plan.md#t1」是錯的，t1 是子任務 id，不是小節標題，會被判錯）。\n` +    `${OSPEC_DELTA ? `3b. ${OSPEC_DELTA.slice(2).replace(/\n- /g, '\n   ')}` : ''}` +

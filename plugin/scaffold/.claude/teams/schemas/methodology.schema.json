@@ -109,7 +109,8 @@
         "split_threshold": {"type": "integer", "minimum": 2, "description": "預估子任務數超過這個值（或有多個可獨立交付的區塊）就拆成子計劃；預設 8"},
         "max_sub_plans": {"type": "integer", "minimum": 2, "description": "子計劃數上限（同時也是平行規劃與分片驗證的 agent 數上限）；預設 4"},
         "shard_verification": {"type": "boolean", "description": "有子計劃時，驗證是否每個子計劃派一個 dev-verifier 平行跑；預設 true"},
-        "wave_pause": {"type": "boolean", "description": "子任務有分波（subtasks[].wave）時，sdlc-build 每做完一波是否停下交人確認再做下一波；預設 false（一路做完）"}
+        "wave_pause": {"type": "boolean", "description": "子任務有分波（subtasks[].wave）時，sdlc-build 每做完一波是否停下交人確認再做下一波；預設 false（一路做完）"},
+        "max_parallel_tasks": {"type": "integer", "minimum": 1, "maximum": 64, "description": "sdlc-build 同一層同時派出的實作與驗收測試 agent 上限（1–64）；省略＝不限（原本的行為）。修正組、後補驗收測試與整合不受限"}
       }
     },
     "models": {

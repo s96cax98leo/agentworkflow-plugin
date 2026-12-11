@@ -281,4 +281,21 @@ export default [
     ['sub_plans: 物件', { sub_plans: { id: 'a' } }, 'sub_plans'],
     ['sub_plans: 字串', { sub_plans: 'a' }, 'sub_plans'],
   ].map(shapeCase),
+  {
+    name: '修正輪派工單含 R5 與禁寫路徑',
+    expect: (r) => [
+      ...(/驗收寫只有列出的預期變動/.test(r.prompts.revise || '') ? [] : ['revise 派工單沒有 R5（預期變動由 integrator 重錄）']),
+      ...(/team agent 寫不到[\s\S]*人做的事項/.test(r.prompts.revise || '') ? [] : ['revise 派工單沒有禁寫路徑的規則']),
+    ],
+  },
+  {
+    name: '修正輪派工單含 expected_red 歸屬規則',
+    expect: (r) => {
+      const rule = r.strings['subtask.rules'].replace('{note}', '')
+      return [
+        ...(/負責修的那個子任務的 expected_red/.test(rule) ? [] : ['字串表的 subtask.rules 沒有 expected_red 歸屬規則']),
+        ...((r.prompts.revise || '').includes(rule) ? [] : ['revise 派工單沒有 subtask.rules']),
+      ]
+    },
+  },
 ]

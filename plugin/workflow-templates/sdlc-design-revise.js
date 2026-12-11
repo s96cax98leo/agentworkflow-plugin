@@ -65,7 +65,7 @@ function awfText() {
     'commit.repo': 'commit 訊息照目標 repo 的慣例',
     'ext.heading': '## 派工單（擴充 agent：{name}）',
     'ext.body': '只讀不改：不改程式、測試與 spec，不 push、不對 GitHub 寫入。詳細結果寫到 {run_dir}/ext-{name}.md。payload 用 findings（lens={name}）：每則附 0–1 信心與嚴重度；會擋住上線或合併的列 blocker／important（會擋住政策核准），其餘列 nit／info。',
-    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；某個子任務完成前一定會紅的檢查（例如等它換掉的截圖）寫在那個子任務的 expected_red，整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
+    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；由後面子任務修好的紅燈（例如等它換掉的截圖、等它重錄的基準），逐字寫進負責修的那個子任務的 expected_red，不寫在造成它的子任務（造成者一合進整合分支就不再列出）；整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
     'subtask.no_test_first': '這個 profile 不要求測試先行：test 子任務會在實作完成後才做，code 子任務不要依賴 test 子任務。例外：必須先於實作的測試可以被 code 子任務 depends_on、build 會排在前面。',
     'sd.head': '- 系統設計（SA／SD，方法出處：{source}）：\n',
     'sd.steps': '  步驟：{steps}\n',
@@ -861,6 +861,8 @@ const SHAPE_ERR = (() => {
 })()
 if (SHAPE_ERR) return { stage: 'design', round: 'revise', halted: true, halt_reason: `參數形狀錯誤：${SHAPE_ERR}`, gate: null, missing: [], recipe: RECIPE, next: '修正 args 的形狀後重跑 sdlc-design', trace: awfTrace() }
 const EPIC_DIR = `${A.repo}/{{WORKTREES_DIR}}/${A.epic}`
+const OWNS_GUARD_NOTE = 'team agent 寫不到的檔（.claude/teams/、.claude/workflows/、.claude/flows/、.wf/、methodology.json、guard.config.json、.github/workflows/）不放進任何子任務的 owns，改列成人做的事項（寫在 plan.md 與 open_questions）。'
+const REGEN_RULE = '修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。'
 const SUBS = (A.sub_plans || []).filter((x) => x && x.id)
 const SPEC = `${EPIC_DIR}/{{SPECS_DIR}}/${A.epic}`
 const CTX = `目標 repo：${A.repo}\nepic worktree：${EPIC_DIR}\nrun 目錄：${A.run_dir}\nintent.md 已核准，不得修改。\nrecipe：${RECIPE.summary}\n${METH_NOTE}` +
@@ -931,7 +933,7 @@ const revised = AUTH ? AUTH.design : await awfAgent(
   // 和第一輪（sdlc-design）同一套規則：產出文件、需求寫法、profile 的指引、系統設計方法、delta spec、拆子任務的規則（spec_refs、expected_red…）
   awfDesignDocRules(MP, SPEC) + awfDeltaRule(R.name, R.plan_mode) +
   (SD ? `- 修正後的設計仍要符合上面的系統設計方法。\n` : '') +
-  `- 重新拆的子任務照第一輪的規則：${awfSubtaskRules(MP)}\n` +
+  `- 重新拆的子任務照第一輪的規則：${awfSubtaskRules(MP)}${OWNS_GUARD_NOTE}${REGEN_RULE}\n` +
   (PR_SIZE.max_files || PR_SIZE.max_lines ? `預計改動超過 profile 的 PR 大小上限（${[PR_SIZE.max_lines ? `${PR_SIZE.max_lines} 行` : '', PR_SIZE.max_files ? `${PR_SIZE.max_files} 個檔` : ''].filter(Boolean).join('或')}；量法：${PR_SIZE.scope || '依 profile'}）時，在 plan 寫拆 PR 的規劃。\n` : '') +
   `commit（${commitFor('docs', A.epic)}，內容是依閘門 2 修正 design、spec、plan；結尾 {{ATTRIBUTION_LINE}}）。不 push。\n\n` +
   `## 使用者在閘門 2 的決定\n${A.decisions.map((d, i) => `${i + 1}. ${d}`).join('\n')}\n\n## skeptic 的問題（${A.issues.length} 條）\n${A.issues.map((x, i) => `${i + 1}. [${x.target_id}] ${x.reason}`).join('\n')}`,

@@ -25,6 +25,9 @@ const shapeCase = ([name, args, key]) => ({
   },
 })
 
+// 分片範圍固定句：和 sdlc-test.js 的 SHARD_SCOPE_NOTE 逐字相同（斷言用）
+const SHARD_SCOPE = '只驗這一片範圍的條目，用這一片範圍的測試與檢查；除非該條驗收條件本身要求，否則不另外跑全套測試、全 repo 的檢查，也不做派工單沒要求的重複壓測；完整測試由整合分片負責。'
+
 export default [
     extScenario('ext:db3'),
     {
@@ -68,6 +71,84 @@ export default [
       expect: (r) => [
         ...(r.labels.includes('verify-ui') ? [`沒有設計審查不該補驗：${r.labels.join(',')}`] : []),
         ...(r.out && 'ui_recheck' in r.out ? ['不該有 ui_recheck'] : []),
+      ],
+    },
+    {
+      // 第 10 點：verifier 標 fix_target＝acceptance_test 且有理由 → 修正輪派驗收測試作者，回傳多 needs_exception
+      name: '修正輪：驗收測試過時改派',
+      fakes: {
+        'verify#1': CRIT([{ ...crit('A1', 'fail'), fix_target: 'acceptance_test', fix_reason: 'spec 第 2 條與測試斷言不一致' }]),
+        'fix-at#1': (base) => ({ ...base, status: 'done', payload: { ...(base.payload || {}), files_changed: ['e2e/tests/a.rs'] } }),
+        'verify#2': CRIT([crit('A1', 'pass')]),
+      },
+      expect: (r) => {
+        const c = (r.calls || []).find((x) => x.label === 'fix-at#1')
+        return [
+          ...(c && /dev-acceptance-tester$/.test(c.agentType) ? [] : [`fix-at#1 要派 dev-acceptance-tester：${JSON.stringify(c)}`]),
+          ...(r.labels.includes('fix#1') ? [`不該再派 fix#1：${r.labels.join(',')}`] : []),
+          ...(r.out && Array.isArray(r.out.needs_exception) && r.out.needs_exception.includes('e2e/tests/a.rs') ? [] : [`回傳要有 needs_exception：${JSON.stringify(r.out && r.out.needs_exception)}`]),
+          ...((r.prompts['fix-at#1'] || '').includes('exception') ? [] : ['派工單要寫明要記例外']),
+          ...(r.out && r.out.halted ? [`不該中斷：${r.out.halt_reason}`] : []),
+        ]
+      },
+    },
+    {
+      name: '修正輪：產品程式照舊',
+      fakes: {
+        'verify#1': CRIT([{ ...crit('A1', 'fail'), fix_target: 'product' }]),
+        'verify#2': CRIT([crit('A1', 'pass')]),
+      },
+      expect: (r) => {
+        const c = (r.calls || []).find((x) => x.label === 'fix#1')
+        return [
+          ...(c && /dev-implementer$/.test(c.agentType) ? [] : [`fix#1 要派 dev-implementer：${JSON.stringify(c)}`]),
+          ...(r.labels.includes('fix-at#1') ? ['不該派驗收測試作者'] : []),
+          ...(r.out && 'needs_exception' in r.out ? ['不該有 needs_exception'] : []),
+        ]
+      },
+    },
+    {
+      name: '修正輪：fix_target 沒有理由照舊',
+      fakes: {
+        'verify#1': CRIT([{ ...crit('A1', 'fail'), fix_target: 'acceptance_test', fix_reason: '  ' }, { ...crit('A2', 'fail'), fix_target: 'acceptance_test' }]),
+        'verify#2': CRIT([crit('A1', 'pass'), crit('A2', 'pass')]),
+      },
+      expect: (r) => {
+        const c = (r.calls || []).find((x) => x.label === 'fix#1')
+        return [
+          ...(c && /dev-implementer$/.test(c.agentType) ? [] : [`fix#1 要派 dev-implementer：${JSON.stringify(c)}`]),
+          ...(r.labels.includes('fix-at#1') ? ['不該派驗收測試作者'] : []),
+          ...(r.out && 'needs_exception' in r.out ? ['不該有 needs_exception'] : []),
+        ]
+      },
+    },
+    {
+      name: '分片範圍：子計劃分片只驗自己範圍',
+      args: { sub_plans: SUB_PLANS },
+      fakes: {
+        'verify:api#1': CRIT([crit('A1', 'fail')]),
+        'verify:ui#1': CRIT([crit('U1', 'fail')]),
+        'verify:integration#1': CRIT([crit('I1', 'pass')]),
+        'verify:api#2': CRIT([crit('A1', 'pass')]),
+        'verify:ui#2': CRIT([crit('U1', 'pass')]),
+        'verify:integration#2': CRIT([crit('I1', 'pass')]),
+      },
+      expect: (r) => [
+        ...['verify:api#1', 'verify:ui#1', 'verify:api#2'].filter((l) => !(r.prompts[l] || '').includes(SHARD_SCOPE)).map((l) => `${l} 要含分片範圍固定句`),
+        ...['verify:integration#1', 'verify:integration#2'].filter((l) => (r.prompts[l] || '').includes(SHARD_SCOPE)).map((l) => `${l}（整合分片）不該含分片範圍固定句`),
+      ],
+    },
+    {
+      name: '分片範圍：沒有子計劃不帶',
+      expect: (r) => ((r.prompts['verify#1'] || '').includes(SHARD_SCOPE) ? ['沒有子計劃的 verify#1 不該含分片範圍固定句'] : []),
+    },
+    {
+      name: '分片範圍：shard_verification 關閉不帶',
+      args: { sub_plans: SUB_PLANS },
+      profile: (p) => ({ ...p, parallelism: { ...(p.parallelism || {}), shard_verification: false } }),
+      expect: (r) => [
+        ...(r.labels.includes('verify#1') ? [] : [`關閉分片驗證要走 verify#1：${r.labels.join(',')}`]),
+        ...((r.prompts['verify#1'] || '').includes(SHARD_SCOPE) ? ['shard_verification 關閉時 verify#1 不該含分片範圍固定句'] : []),
       ],
     },
     {

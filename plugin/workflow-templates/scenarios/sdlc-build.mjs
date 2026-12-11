@@ -70,6 +70,72 @@ const bgFail = (name, fake) => ({
   expect: (r) => { const errs = sameAsOff(r); if (out(r).halted) errs.push(`不該 halted：${out(r).halt_reason}`); return errs },
 })
 
+// ---- build-limits（BL-1、BL-2、BL-4、BL-5、BL-6）：整合句與同層上限 ----
+// 追蹤同時進行的數目：每個假 agent 進來 +1、讓出幾輪事件迴圈、出去 -1
+const concTracker = () => {
+  const st = { cur: 0, max: 0, byPrefix: {} }
+  const wrap = (prefix) => async (base) => {
+    st.cur++
+    st.max = Math.max(st.max, st.cur)
+    st.byPrefix[prefix] = Math.max(st.byPrefix[prefix] || 0, st.cur)
+    for (let i = 0; i < 5; i++) await new Promise((res) => setTimeout(res, 0))
+    st.cur--
+    return { ...base, status: 'done' }
+  }
+  return { st, wrap }
+}
+const BL_SUBS = () => ['a', 'b', 'c', 'd'].map((x) => ({ id: `${x}1`, title: `任務${x}`, kind: 'code', owns: [`src/${x}.rs`], depends_on: [], acceptance: [`測 ${x}`] }))
+const BL_LABELS = ['Implement:a1', 'Implement:b1', 'Implement:c1', 'Implement:d1']
+const blProfile = (v) => (p) => ({ parallelism: { ...(p.parallelism || {}), ...(v === undefined ? {} : { max_parallel_tasks: v }) } })
+const blCase = (name, v, check) => {
+  const { st, wrap } = concTracker()
+  return {
+    name: `BL-4／BL-5 ${name}`,
+    profile: blProfile(v),
+    args: { subtasks: BL_SUBS() },
+    fakes: Object.fromEntries(BL_LABELS.map((l) => [l, wrap('impl')])),
+    expect: (r) => {
+      const errs = check(st, r)
+      if (out(r).halted) errs.push(`不該中斷：${out(r).halt_reason}`)
+      const impl = r.labels.filter((l) => l.startsWith('Implement:'))
+      if (impl.length !== 4 || new Set(impl).size !== 4) errs.push(`每個 Implement 各派 1 次：${impl.join(',')}`)
+      return errs
+    },
+  }
+}
+export const BL_SCENARIOS = [
+  {
+    name: 'BL-1／BL-2 整合派工單：逐分支只編譯與受影響測試、全部合完跑一次完整驗證；verify 指令只出現 1 次、判不出時跑全部',
+    expect: (r) => {
+      const p = r.prompts['integrate:layer1'] || ''
+      const errs = []
+      if (!p.includes('每合一個分支只做編譯與受影響的測試，全部合完才跑一次完整驗證')) errs.push('整合派工單缺 AC-3 的句子')
+      const n = (p.match(/rules\.md 專案規則的 verify 指令/g) || []).length
+      if (n !== 1) errs.push(`「rules.md 專案規則的 verify 指令」應只出現 1 次（RUN_BRIEF 另有一句不計），實際 ${n}`)
+      if (!p.includes('判不出時跑全部')) errs.push('缺「判不出時跑全部」')
+      return errs
+    },
+  },
+  blCase('沒設定 max_parallel_tasks → 同層 4 個一起派（最大同時數＝4）', undefined, (st) => (st.max === 4 ? [] : [`最大同時數應為 4：${st.max}`])),
+  ...[[0, '0'], [2.5, '2.5'], ['2', "'2'"]].map(([v, n]) => blCase(`不合法值 ${n} → 最大同時數＝4`, v, (st) => (st.max === 4 ? [] : [`最大同時數應為 4：${st.max}`]))),
+  blCase('設 2 → 最大同時數 ≤ 2、每個 Implement 各派 1 次', 2, (st) => (st.max >= 1 && st.max <= 2 ? [] : [`最大同時數應 ≤ 2：${st.max}`])),
+  (() => {
+    // BL-6：test_first=false、K=1 時，後補驗收測試（runTests，Tests phase）不受限；沒人依賴的兩個 test 子任務由 runTests 一起派
+    const { st, wrap } = concTracker()
+    const subs = [
+      { id: 't1', title: '測一', kind: 'test', owns: ['tests/a.rs'], depends_on: [], acceptance: ['a'] },
+      { id: 't2', title: '測二', kind: 'test', owns: ['tests/b.rs'], depends_on: [], acceptance: ['b'] },
+    ]
+    return {
+      name: 'BL-6 設 1 → 後補驗收測試（runTests）不受限，仍同時派出',
+      profile: blProfile(1),
+      args: { subtasks: subs },
+      fakes: { 'Tests:t1': wrap('tests'), 'Tests:t2': wrap('tests'), 'Red:t1': wrap('tests'), 'Red:t2': wrap('tests') },
+      expect: (r) => (st.byPrefix.tests === 2 ? [] : [`runTests 不該被限制，最大同時數應為 2：${JSON.stringify(st.byPrefix)}；labels=${r.labels.join(',')}`]),
+    }
+  })(),
+]
+
 export const BG_SCENARIOS = [
   bgOffCase('沒寫 red_baseline', {}),
   bgOffCase('red_baseline=false', { red_baseline: false }),
@@ -164,6 +230,62 @@ export const BG_SCENARIOS = [
     },
   },
   // 「沒有 code 依賴 test 時順序與 label 不變」由既有情境涵蓋；這裡不再加 test_first=false 的情境（smoke_init 用整份乾跑經過的 phases 檢查預設 profile 沒有走 Tests）
+]
+
+// ---- fix-build-integrate（AC-8 續跑提示、AC-9(b)(c)(d) 預期內的紅）----
+// A（第 1 層）與 B（第 2 層，依賴 A）；expected_red 寫在哪個子任務，整合派工單就只在那個子任務還沒合進來時列出
+const FI_RED = 'make check-derived'
+const fiSubs = (aRed, bRed) => [
+  { id: 't1', title: '後端', kind: 'code', owns: ['services/a.py'], depends_on: [], acceptance: ['pytest a'], ...(aRed ? { expected_red: aRed } : {}) },
+  { id: 't2', title: '前端', kind: 'code', owns: ['apps/b.tsx'], depends_on: ['t1'], acceptance: ['vitest b'], ...(bRed ? { expected_red: bRed } : {}) },
+]
+export const FI_SCENARIOS = [
+  {
+    // AC-9(b)：紅燈寫在負責修的 B（第 2 層）→ 第 1 層整合派工單列出「（等子任務 t2）」，第 2 層不列
+    name: 'fix-build-integrate 預期內的紅：寫在負責修的子任務 → 第 1 層列出（等子任務 t2），第 2 層不列',
+    args: { subtasks: fiSubs(undefined, [FI_RED]) },
+    expect: (r) => {
+      const errs = []
+      const l1 = r.prompts['integrate:layer1'] || ''
+      const l2 = r.prompts['integrate:layer2'] || ''
+      if (!l1.includes(`${FI_RED}（等子任務 t2）`)) errs.push('第 1 層整合派工單要列出「（等子任務 t2）」')
+      if (l2.includes(FI_RED)) errs.push('第 2 層（t2 已合進來）不該再列預期內的紅')
+      if (out(r).halted) errs.push(`不該中斷：${out(r).halt_reason}`)
+      return errs
+    },
+  },
+  {
+    // AC-9(c)：紅燈只寫在造成它的 A（第 1 層）→ 第 1 層派工單不列（行為不變，回歸）
+    name: 'fix-build-integrate 預期內的紅：只寫在造成者 → 第 1 層不列（行為不變）',
+    args: { subtasks: fiSubs([FI_RED], undefined) },
+    expect: (r) => {
+      const errs = []
+      const l1 = r.prompts['integrate:layer1'] || ''
+      if (l1.includes(`${FI_RED}（等子任務`)) errs.push('造成者那一層不該列出預期內的紅')
+      if (/預期要等後面的子任務才會綠/.test(l1)) errs.push('沒有可列的項目，不該出現預期紅段落')
+      if (out(r).halted) errs.push(`不該中斷：${out(r).halt_reason}`)
+      return errs
+    },
+  },
+  {
+    // AC-9(d)：沒有任何 expected_red → 整合派工單沒有「預期要等後面的子任務」那段字（回歸）
+    name: 'fix-build-integrate 預期內的紅：沒有任何 expected_red → 整合派工單沒有預期紅段落',
+    args: { subtasks: fiSubs(undefined, undefined) },
+    expect: (r) => (Object.entries(r.prompts).some(([l, v]) => l.startsWith('integrate:') && /預期要等後面的子任務才會綠/.test(v)) ? ['沒有 expected_red 的整合派工單不該出現預期紅段落'] : []),
+  },
+  {
+    // AC-8(a)：整合回 needs_decision → halted；續跑提示要說明 awf next --retry 會自動算已整合
+    name: 'fix-build-integrate 續跑：halt 的 next 提示自動算已整合',
+    args: { subtasks: fiSubs(undefined, undefined) },
+    fakes: { 'integrate:layer1': { status: 'needs_decision', summary: '整合衝突，交人' } },
+    expect: (r) => {
+      const o = out(r)
+      const errs = []
+      if (!o.halted) errs.push('整合回 needs_decision 要 halted')
+      if (!/自動算已整合/.test(o.next || '')) errs.push(`halt 的 next 要提示自動算已整合：${JSON.stringify(o.next)}`)
+      return errs
+    },
+  },
 ]
 
 export default [
@@ -594,6 +716,8 @@ export default [
     expect: (r) => (r.labels.length === 0 ? [] : [`不該派工：${r.labels.join(',')}`]),
   })),
   ...BG_SCENARIOS,
+  ...BL_SCENARIOS,
+  ...FI_SCENARIOS,
   {
     // DR-4：args.regen 為 true 只派一個 regen:baselines（dev-integrator），不做實作與整合
     name: '重錄基準：args.regen=true → 只有一個 regen:baselines 派工且 agentType 為 dev-integrator，回傳 regen: true',

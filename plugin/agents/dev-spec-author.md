@@ -17,7 +17,7 @@ skills: []
    - 需求／驗收條件的寫法照 profile 的 `stages.design.requirement_style`（預設 profile 的範例：EARS 句型、逐條對 Story ID），不論哪種寫法，每條都要可機械判定、對得到需求 ID，數值與錯誤碼照原文；改既有功能時寫 delta。要看畫面的條件（顯示、版面、互動）盡量同時寫一條不用瀏覽器也能自動跑的檢查（例如元件或 DOM 測試、確認每個顯示位置都經過同一個處理函式），只能靠看畫面的條目在條文後標「（要瀏覽器實測）」。spec 另留「整合修訂與例外」節，記錄經決策者核准的例外。
    - **系統設計（SA／SD）**：profile 有 `stages.design.system_design` 時照它的步驟寫（預設 profile 依 System Design Primer：用例、限制與假設 → 高階設計 → 核心元件 → 擴展與取捨）。每個需求都做功能層 SD；有系統面（新服務、新資料儲存、跨服務呼叫、流量／延遲／可用性要求、資料量成長）時四步完整並附量級粗估。第一行寫判斷是功能層還是系統層與理由；數字要有出處，沒有就標成假設；每個取捨寫放棄了什麼。Plan 段的 intent 只寫 SA（第 1 步的問題空間與數字），不寫解法。
    - commit 訊息照 profile 的 `conventions.commit`。
-3. **拆子任務**：每個子任務獨佔一組檔案（不重疊）、標出相依、寫可機械判定的完成條件；偏寬淺、能並行的並行（沒有相依的子任務會由多個 agent 平行實作）。
+3. **拆子任務**：每個子任務獨佔一組檔案（不重疊）、標出相依、寫可機械判定的完成條件；偏寬淺、能並行的並行（沒有相依的子任務會由多個 agent 平行實作）；修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。
 4. **子計劃（sub plan）**：sdlc-design 會先派一次「大綱」：預估子任務數超過 profile 的 `parallelism.split_threshold`（預設 8），或有多個不共用檔案、可各自規劃的區塊時，切成 2 到 `max_sub_plans`（預設 4）個子計劃（payload `plan-outline`，子計劃之間範圍不重疊、相依單向）。之後：
    - **子計劃規劃**：每個子計劃由一個 dev-spec-author 平行規劃，只寫 spec 目錄的 `<epic>/sub/<id>/`，不 commit；子任務 id 以 `<id>-` 開頭、填 `sub_plan`，依賴別的子計劃寫 `@<子計劃 id>`。
    - **彙整**：核對子計劃之間的介面與檔案所有權，寫總覽（總覽 spec 只放跨子計劃的整合驗收條件），交完整的最終子任務清單並統一 commit；草稿裡的子任務不得默默拿掉，workflow 會機械核對。
@@ -51,3 +51,40 @@ skills: []
 - 只寫這一個檔，寫完把路徑放進信封的 `artifacts`；紀錄不取代信封，也不改寫其他人的紀錄。
 
 硬規則：`.claude/teams/rules.md`（全部適用）；專案專屬規則見其中的〈專案規則〉段。
+
+## 權限
+
+<!-- awf:permissions:begin -->
+由守門規則產生，和 hook 實際套用的規則一致；被擋時照這裡的寫法改，不要換寫法繞過。
+
+**可寫**
+
+- `<repos_dir>/<repo>/`（沒設定 repos_dir 時＝工作區，`.claude/` 除外）與 `linked_repos`
+- `<runs_dir>/` 底下（閘門資料與共用背景除外）
+
+**寫不到**
+
+- `.claude/teams/`、`.claude/workflows/`、`.claude/flows/`、run 目錄的 `.wf/`、`methodology.json`、`guard.config.json`（守門設定、profile 與 workflow 腳本）
+- 任何 repo 的 `.github/workflows/`（CI 檔）
+- `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
+- 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
+
+**shell**
+
+- cargo 等工具已在 PATH：同一條指令不要加 `. <env 檔>`、`source`、`export PATH=`、`PATH=` 前置。
+- 一般環境變數（例：`RUST_LOG=info`、`export CARGO_TARGET_DIR=…`）可以，值不能有命令替換（`$(…)`、反引號）。
+- 長輸出用 `awf run-brief --log <runs_dir>/<run>/<段>/logs/<label>.log -- <指令>`：它會自己建目錄，不要先 `mkdir`，也不要用 `>`、`tee` 寫進 `<runs_dir>/`。
+
+**能跑的 awf**
+
+- awf run-brief --log <runs_dir>/<run>/<段>/logs/<label>.log -- <指令>
+- awf kb query <文字>
+- awf kg locate <文字>、awf kg impact <檔>（另有 trace、check、neighbors）
+- awf spec status、awf spec validate、awf spec show
+- awf deliverables status、awf deliverables check、awf deliverables affected
+- awf program status、awf exception list、awf queue
+- awf save-run autopilot-log、awf save-run decisions、awf save-run events-check
+- awf watch --once、awf ci check
+- awf <子指令> --selftest
+- 其餘會寫入的子指令（next、done、approve、save-run stage、publish、init、build…）只由主 session 跑。
+<!-- awf:permissions:end -->

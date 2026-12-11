@@ -2,6 +2,29 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.14] - 2026-12-12
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`。沒有破壞性變更。
+- 選填的新設定：`parallelism.max_parallel_tasks`（build 同一層最多同時派幾個 agent）、`parallelism.shard_verification`（預設開）。要用時加進 `.claude/teams/methodology.json`，不加行為不變。
+
+### 修正
+
+- **deliver 只改文件時不再重跑 test**：test 之後的提交只有 test 報告，或 deliver 宣告過的 `specs/<epic>/` 底下的 `.md` 時，合併前不再改派 test；判斷不出照舊重驗。
+- **驗收測試本身過時時，修正輪改派驗收測試作者**：驗證可以標明失敗該改的是產品還是驗收測試（`fix_target`），標驗收測試而且寫了理由時改派驗收測試作者；改動仍要人用 `awf exception add` 記例外。
+- **規格參照的標題含 `#` 時對不到小節**：已修正；舊寫法不受影響。
+- **`CLAUDE_PROJECT_DIR` 指到專案上一層時 hook 找錯根目錄**：已修正，`awf doctor` 會提醒。
+- **拆工檢查更嚴**：子任務擁有 agent 寫不到的路徑、類型不符 recipe、design 修正輪驗收條目變少，都會在存檔時指出。
+- **限制文件的檢查指令在 epic worktree 跑**，驗的是這個分支；已確定不能自動核准時不重跑檢查指令，省時間。
+- **halted 時的出路更清楚**：`awf done --output` 的結果帶 `runId` 時會核對 workflow 紀錄；沒帶時訊息列出可行的做法。build 續跑會自動認出已合進 epic 的子任務。
+- **守門**：實作 agent 用 shell 寫驗收測試或回歸基準目錄也會被擋（原本只擋 Edit／Write）；`FOO=bar cmd` 這類賦值不再被誤擋；被擋時訊息寫明正確寫法。每個 agent 檔多了〈權限〉一節，列出守門允許與禁止的事，`awf check-agents` 核對它和實際規則一致。
+
+### 改善
+
+- **test 段較快**：有子計劃時，各子計劃的驗證只驗自己的範圍，完整測試只跑一次。
+- **build 可限制同時數**：見〈升級〉的 `parallelism.max_parallel_tasks`。
+
 ## [1.2.13] - 2026-12-09
 
 ### 升級

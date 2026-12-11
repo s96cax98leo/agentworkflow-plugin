@@ -57,8 +57,28 @@ export default [
     expect: (r) => ((r.out || {}).missing || []).includes('fix-docs') ? [] : ['fix-docs 缺件要列進 missing'],
   },
   {
+    // 第 12 點：fix-docs 交 done 時回傳 docs_fixed（它 documents 列的路徑，只留字串），awf next 依它判斷 test 之後是否只改了文件
+    name: 'fix-docs 回傳宣告：交 done 時回傳 docs_fixed',
+    fakes: {
+      write: ENV({ documents: [{ path: 'pr-description.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：notes/progress.md：狀態應改成「已驗證」'] }),
+      'fix-docs': ENV({ documents: [{ path: 'notes/progress.md', kind: 'progress', audience: 'internal' }] }),
+    },
+    expect: (r) => (JSON.stringify((r.out || {}).docs_fixed) === JSON.stringify(['notes/progress.md']) ? [] : [`回傳要有 docs_fixed：${JSON.stringify((r.out || {}).docs_fixed)}`]),
+  },
+  {
+    name: 'fix-docs 沒交 done：回傳沒有 docs_fixed',
+    fakes: {
+      write: ENV({ documents: [{ path: 'p.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：notes/progress.md：x'] }),
+      'fix-docs': ENV({ documents: [{ path: 'notes/progress.md', kind: 'progress', audience: 'internal' }] }, { status: 'blocked' }),
+    },
+    expect: (r) => ('docs_fixed' in (r.out || {}) ? ['fix-docs 沒交 done 不該有 docs_fixed'] : []),
+  },
+  {
     name: '沒有文件待更正：不派 fix-docs',
-    expect: (r) => (r.labels.includes('fix-docs') ? ['沒有待更正的文件不該派 fix-docs'] : []),
+    expect: (r) => [
+      ...(r.labels.includes('fix-docs') ? ['沒有待更正的文件不該派 fix-docs'] : []),
+      ...('docs_fixed' in (r.out || {}) ? ['沒有 fix-docs 時回傳不該有 docs_fixed'] : []),
+    ],
   },
   {
     name: 'writer 沒交件：列進 missing',

@@ -69,7 +69,7 @@ function awfText() {
     'commit.repo': 'commit 訊息照目標 repo 的慣例',
     'ext.heading': '## 派工單（擴充 agent：{name}）',
     'ext.body': '只讀不改：不改程式、測試與 spec，不 push、不對 GitHub 寫入。詳細結果寫到 {run_dir}/ext-{name}.md。payload 用 findings（lens={name}）：每則附 0–1 信心與嚴重度；會擋住上線或合併的列 blocker／important（會擋住政策核准），其餘列 nit／info。',
-    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；某個子任務完成前一定會紅的檢查（例如等它換掉的截圖）寫在那個子任務的 expected_red，整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
+    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；由後面子任務修好的紅燈（例如等它換掉的截圖、等它重錄的基準），逐字寫進負責修的那個子任務的 expected_red，不寫在造成它的子任務（造成者一合進整合分支就不再列出）；整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
     'subtask.no_test_first': '這個 profile 不要求測試先行：test 子任務會在實作完成後才做，code 子任務不要依賴 test 子任務。例外：必須先於實作的測試可以被 code 子任務 depends_on、build 會排在前面。',
     'sd.head': '- 系統設計（SA／SD，方法出處：{source}）：\n',
     'sd.steps': '  步驟：{steps}\n',
@@ -877,7 +877,11 @@ const CTX = `目標 repo：${A.repo}\nepic worktree：${EPIC_DIR}\nrun 目錄：
   (A.authorization ? `\n授權補充：${A.authorization}` : '') + DELIV_NOTE + KG_NOTE
 
 // 拆子任務、設計文件、系統設計、delta spec 的規則文字在 challenge 片段（sdlc-design-revise 的修正輪用同一套）
-const SUBTASK_RULES = awfSubtaskRules(MP)
+// owns 只放實作者寫得到的檔：team agent 寫不到的位置（守門擋下）由拆工檢查用守門同一組判斷核對，政策核准會被拒
+const OWNS_GUARD_NOTE = 'team agent 寫不到的檔（.claude/teams/、.claude/workflows/、.claude/flows/、.wf/、methodology.json、guard.config.json、.github/workflows/）不放進任何子任務的 owns，改列成人做的事項（寫在 plan.md 與 open_questions）。'
+const SUBTASK_RULES = awfSubtaskRules(MP) + OWNS_GUARD_NOTE
+// 拆子任務規則尾端多一句（單一規劃與子計劃規劃用；寫在片段標記外，不漂移）
+const REGEN_RULE = '修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。'
 // SA／SD 方法（profile 的 stages.design.system_design；預設 profile 依 System Design Primer）。沒設就不套用
 const SD = STAGE.system_design || null
 const SD_RULES = awfSdRules(MP)
@@ -1015,7 +1019,7 @@ if (AUTH) {
   design = await awfAgent(
     `${CTX}\n\n## 派工單（SDLC 第 2 段 Design）\n依 ${SPEC}/intent.md 與 ${EPIC_DIR}/{{SPEC_TEMPLATES_DIR}}/：\n` +
     DOC_RULES(SPEC) + DELTA_RULE + OSPEC_DOCS + Q_SCOPE + PR_RULE +
-    `- 拆子任務（payload subtasks）：${SUBTASK_RULES}\n- ${COMMIT}`,
+    `- 拆子任務（payload subtasks）：${SUBTASK_RULES}${REGEN_RULE}\n- ${COMMIT}`,
     { label: 'design', phase: 'Design', agentType: NS + 'dev-spec-author', schema: SUBTASKS },
   )
 } else {
@@ -1030,7 +1034,7 @@ if (AUTH) {
     `完整大綱：${SPEC}/outline.md（其他子計劃同時由別的 agent 規劃，你只負責這一個）。依 ${SPEC}/intent.md 與 ${EPIC_DIR}/{{SPEC_TEMPLATES_DIR}}/：\n` +
     DOC_RULES(`${SPEC}/sub/${s.id}`) + DELTA_RULE + Q_SCOPE +
     `- 只寫 ${SPEC}/sub/${s.id}/ 底下的檔案；不 commit（多個 agent 共用同一個 worktree，由彙整步驟統一 commit）。\n` +
-    `- 拆子任務（payload subtasks）：${SUBTASK_RULES}子任務 id 一律以「${s.id}-」開頭，sub_plan=${s.id}，owns 只能在本子計劃的範圍內。依賴其他子計劃時，depends_on 寫「@<子計劃 id>」（例如 @${(s.depends_on || [])[0] || 'api'}），彙整時會展開成該子計劃的子任務。\n` +
+    `- 拆子任務（payload subtasks）：${SUBTASK_RULES}${REGEN_RULE}子任務 id 一律以「${s.id}-」開頭，sub_plan=${s.id}，owns 只能在本子計劃的範圍內。依賴其他子計劃時，depends_on 寫「@<子計劃 id>」（例如 @${(s.depends_on || [])[0] || 'api'}），彙整時會展開成該子計劃的子任務。\n` +
     `- 需要跨子計劃的介面但大綱沒寫時，照大綱的 interfaces 假設並放進 open_questions，不要擅自改別的子計劃的範圍。`,
     { label: `subplan:${s.id}`, phase: 'SubPlan', agentType: NS + 'dev-spec-author', schema: SUBTASKS },
   )))

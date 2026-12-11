@@ -67,7 +67,7 @@ function awfText() {
     'commit.repo': 'commit 訊息照目標 repo 的慣例',
     'ext.heading': '## 派工單（擴充 agent：{name}）',
     'ext.body': '只讀不改：不改程式、測試與 spec，不 push、不對 GitHub 寫入。詳細結果寫到 {run_dir}/ext-{name}.md。payload 用 findings（lens={name}）：每則附 0–1 信心與嚴重度；會擋住上線或合併的列 blocker／important（會擋住政策核准），其餘列 nit／info。',
-    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；某個子任務完成前一定會紅的檢查（例如等它換掉的截圖）寫在那個子任務的 expected_red，整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
+    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；由後面子任務修好的紅燈（例如等它換掉的截圖、等它重錄的基準），逐字寫進負責修的那個子任務的 expected_red，不寫在造成它的子任務（造成者一合進整合分支就不再列出）；整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
     'subtask.no_test_first': '這個 profile 不要求測試先行：test 子任務會在實作完成後才做，code 子任務不要依賴 test 子任務。例外：必須先於實作的測試可以被 code 子任務 depends_on、build 會排在前面。',
     'sd.head': '- 系統設計（SA／SD，方法出處：{source}）：\n',
     'sd.steps': '  步驟：{steps}\n',
@@ -1010,12 +1010,23 @@ function pendingReds(batch) {
   return [...tests, ...work].filter((s) => !after.has(s.id))
     .flatMap((s) => (Array.isArray(s.expected_red) ? s.expected_red : []).filter((c) => typeof c === 'string' && c.trim()).map((c) => `- ${c.trim()}（等子任務 ${s.id}）`))
 }
+// 同層實作與驗收測試 agent 同時進行的上限（profile 的 parallelism.max_parallel_tasks，1–64；沒寫或不合法＝0＝不限）；不影響 runTests、修正組、integrate
+const MAX_PAR = awfInt(MP.parallelism, 'max_parallel_tasks', 1, 64, 0)
+async function limitedParallel(fns, k) {
+  const out = new Array(fns.length)
+  let next = 0
+  async function worker() { while (next < fns.length) { const i = next++; out[i] = await fns[i]() } }
+  await Promise.all(Array.from({ length: Math.min(k, fns.length) }, () => worker()))
+  return out
+}
+function layerParallel(fns) { return MAX_PAR > 0 && fns.length > MAX_PAR ? limitedParallel(fns, MAX_PAR) : parallel(fns) }
+
 async function integrate(batch, label, base) {
   const reds = pendingReds(batch)
   return awfAgent(
     `${CTX}\n\n## 派工單（整合：${label}）\n依序把這些分支 git ${awfIntegrate(MP)} 進 ${BRANCH}（在 ${EPIC_DIR} 操作，先確認目前分支是 ${BRANCH}）：\n` +
     batch.map((r) => `- ${r.payload.branch}（${r.payload.task_id}）`).join('\n') +
-    `\n${awfOpenspecTickRule(awfOpenspec(A.openspec), EPIC_DIR, batch.map((r) => r.payload.task_id))}${awfIntegrateConflicts(MP)}。合完跑 rules.md 專案規則的 verify 指令（基準 ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}；沒有就用該 repo 的對等指令），全綠後移除這些子任務的 worktree 與分支。\n${A.derived_pending === true ? '內嵌（awf build）與 tests/parity 基準因範本或 schema 的改動而紅燈是預期的，之後會由重錄基準的步驟處理：這兩類紅燈不算整合失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項），其他的紅照常回報。\n' : ''}${reds.length ? `下列檢查預期要等後面的子任務才會綠，現在紅了不算失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項）；其他的紅照常回報：\n${reds.join('\n')}\n` : ''}${base && base.length ? `另外，整合分支開工前已經紅的測試（基線）：${base.join('、')}；它們現在還紅不算整合失敗，其他的紅照常回報。\n` : ''}${RUN_BRIEF}\npayload 用 build-result（task_id=${label}、branch=${BRANCH}）。`,
+    `\n${awfOpenspecTickRule(awfOpenspec(A.openspec), EPIC_DIR, batch.map((r) => r.payload.task_id))}${awfIntegrateConflicts(MP)}。合完跑 rules.md 專案規則的 verify 指令（基準 ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}；沒有就用該 repo 的對等指令）。每合一個分支只做編譯與受影響的測試，全部合完才跑一次完整驗證（受影響＝改動檔所屬 crate／套件的單元與整合測試；判不出時跑全部）；全綠後移除這些子任務的 worktree 與分支。\n${A.derived_pending === true ? '內嵌（awf build）與 tests/parity 基準因範本或 schema 的改動而紅燈是預期的，之後會由重錄基準的步驟處理：這兩類紅燈不算整合失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項），其他的紅照常回報。\n' : ''}${reds.length ? `下列檢查預期要等後面的子任務才會綠，現在紅了不算失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項）；其他的紅照常回報：\n${reds.join('\n')}\n` : ''}${base && base.length ? `另外，整合分支開工前已經紅的測試（基線）：${base.join('、')}；它們現在還紅不算整合失敗，其他的紅照常回報。\n` : ''}${RUN_BRIEF}\npayload 用 build-result（task_id=${label}、branch=${BRANCH}）。`,
     { label: `integrate:${label}`, phase: 'Integrate', agentType: NS + 'dev-integrator', schema: BUILD },
   )
 }
@@ -1040,7 +1051,7 @@ const halt = (reason) => {
   return {
     stage: 'build', halted: true, halt_reason: reason, gate: null, missing, branch: BRANCH,
     integrated: [...PRIOR, ...integrated], remaining_subtasks: remaining,
-    next: `處理 failures 的原因後續跑：重跑 sdlc-build，args.subtasks 只傳 remaining_subtasks（${remaining.map((s) => s.id).join('、') || '無'}），args.integrated 傳已合進 ${BRANCH} 的 [${[...PRIOR, ...integrated].join('、') || '無'}]（不要重傳成 subtasks），其他 args 照舊${A.branch ? `（含 branch=${A.branch}）` : ''}。子任務 worktree 已存在會沿用；要從頭重做某個子任務就先移除它的 worktree 與分支。`,
+    next: `處理 failures 的原因後續跑：用 awf next --retry 續跑，它會依分支是否已合進 ${BRANCH} 自動算已整合（已合進的不重派）；--set-json integrated 只補得進已合進的分支，不要拿來跳過沒合進的子任務。重跑時 args.subtasks 只傳 remaining_subtasks（${remaining.map((s) => s.id).join('、') || '無'}），其他 args 照舊${A.branch ? `（含 branch=${A.branch}）` : ''}。子任務 worktree 已存在會沿用；要從頭重做某個子任務就先移除它的 worktree 與分支。`,
     ...results, recipe: RECIPE, trace: awfTrace(),
   }
 }
@@ -1135,7 +1146,7 @@ for (let i = 0; i < layers.length; i++) {
   if (base.length) { if (!results.baselines) results.baselines = []; results.baselines.push({ layer: i + 1, tests: base }) }
   phase('Implement')
   const layer = layers[i]
-  const res = await parallel(layer.map((s) => () => (s.kind === 'test' ? runTask(s, NS + 'dev-acceptance-tester', 'Tests', EARLY_BRIEF) : runTask(s, NS + 'dev-implementer', 'Implement', (IS_REVERT ? REVERT_BRIEF :
+  const res = await layerParallel(layer.map((s) => () => (s.kind === 'test' ? runTask(s, NS + 'dev-acceptance-tester', 'Tests', EARLY_BRIEF) : runTask(s, NS + 'dev-implementer', 'Implement', (IS_REVERT ? REVERT_BRIEF :
     `${TEST_FIRST ? '讓已合進整合分支的驗收測試轉綠，不得修改驗收測試' : `依 ${HAS_DESIGN ? 'spec' : 'intent.md'} 的驗收條件實作（驗證測試在實作後由 dev-acceptance-tester 補）`}；` +
     `單元測試：${STAGE.unit_tests || '依目標 repo 慣例'}；只改擁有的檔案；本子任務範圍的 verify 指令全綠才 commit（${commitFor('feat', A.epic)}）${HAS_PROGRESS ? '；更新 progress.md 對應項' : ''}。`) + (QUICK_CHECK ? '\n' + QUICK_CHECK : '') + (PRE_COMMIT ? '\n' + PRE_COMMIT : '') + (base.length ? baselineNote(base) : '')))))
   results.layers.push(res)

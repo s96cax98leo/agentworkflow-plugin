@@ -20,6 +20,8 @@
           "result": {"type": "string", "enum": ["pass", "fail", "not_verifiable"]},
           "evidence": {"type": "string"},
           "repro": {"type": "string", "description": "fail 時：重現步驟／預期／實際／環境"},
+          "fix_target": {"type": "string", "enum": ["product", "acceptance_test"], "description": "fail 時：要改的是產品程式（product）還是驗收測試本身過時（acceptance_test）；沒寫＝product。改驗收測試仍要人在 awf exception 帳本登記例外"},
+          "fix_reason": {"type": "string", "description": "fix_target 為 acceptance_test 時：規格哪一條與測試哪裡不一致"},
           "reuse_prior": {"type": "boolean", "description": "verifier 表明這條想沿用上一輪的證據（只是聲明；有效與否由 awf done 依宣告路徑與兩棵樹的差異判定）"},
           "evidence_commit": {"type": "string", "description": "證據對應的 commit；只由 awf done 寫，agent 自填與直接存檔一律拿掉"},
           "evidence_tree": {"type": "string", "description": "證據對應的樹（git rev-parse <commit>^{tree}）；只由 awf done 寫，agent 自填與直接存檔一律拿掉"},

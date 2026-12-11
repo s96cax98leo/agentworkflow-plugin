@@ -51,3 +51,40 @@ skills: []
 - 本角色的 Write 只用來寫這份紀錄：hook 只准寫當前 run 某一段底下的 `.md`（`<runs_dir>/<run>/<段>/`），context.md、執行紀錄索引、run.json、merge-audit.jsonl、凍結檔與 repo 其他地方都會被擋；shell 一律不能寫檔（重導向、tee、cp、sed -i、Set-Content、Out-File 等都擋），指令輸出直接摘進紀錄。
 
 硬規則：`.claude/teams/rules.md`（全部適用）；專案專屬規則見其中的〈專案規則〉段。
+
+## 權限
+
+<!-- awf:permissions:begin -->
+由守門規則產生，和 hook 實際套用的規則一致；被擋時照這裡的寫法改，不要換寫法繞過。
+
+**可寫**
+
+- `<runs_dir>/<run>/<段>/<label>.md`（執行紀錄；不能是 context.md、pack.md、執行紀錄索引.md）
+
+**寫不到**
+
+- `.claude/teams/`、`.claude/workflows/`、`.claude/flows/`、run 目錄的 `.wf/`、`methodology.json`、`guard.config.json`（守門設定、profile 與 workflow 腳本）
+- 任何 repo 的 `.github/workflows/`（CI 檔）
+- `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
+- 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
+
+**shell**
+
+- 不能用 shell 寫任何檔（重導、tee、cp、直譯器內嵌程式都算）；只有 Write 能寫執行紀錄。
+- cargo 等工具已在 PATH：同一條指令不要加 `. <env 檔>`、`source`、`export PATH=`、`PATH=` 前置。
+- 一般環境變數（例：`RUST_LOG=info`、`export CARGO_TARGET_DIR=…`）可以，值不能有命令替換（`$(…)`、反引號）。
+- 長輸出用 `awf run-brief --log <runs_dir>/<run>/<段>/logs/<label>.log -- <指令>`：它會自己建目錄，不要先 `mkdir`，也不要用 `>`、`tee` 寫進 `<runs_dir>/`。
+
+**能跑的 awf**
+
+- awf run-brief --log <runs_dir>/<run>/<段>/logs/<label>.log -- <指令>
+- awf kb query <文字>
+- awf kg locate <文字>、awf kg impact <檔>（另有 trace、check、neighbors）
+- awf spec status、awf spec validate、awf spec show
+- awf deliverables status、awf deliverables check、awf deliverables affected
+- awf program status、awf exception list、awf queue
+- awf save-run autopilot-log、awf save-run decisions、awf save-run events-check
+- awf watch --once、awf ci check
+- awf <子指令> --selftest
+- 其餘會寫入的子指令（next、done、approve、save-run stage、publish、init、build…）只由主 session 跑。
+<!-- awf:permissions:end -->

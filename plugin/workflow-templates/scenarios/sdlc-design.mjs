@@ -126,6 +126,11 @@ export default [
       expect: (r) => (r.out && r.out.halted && /consolidate/.test(r.out.halt_reason || '') ? [] : ['consolidate 缺件要 halted']),
     },
     {
+      // AC-10：team agent 寫不到的檔不放進 owns，改列成人做的事項（拆工檢查用守門同一組判斷核對）
+      name: 'owns 不放 team agent 寫不到的檔',
+      expect: (r) => (/team agent 寫不到[\s\S]*人做的事項/.test(r.prompts.design || '') ? [] : ['design 派工單沒提醒 team agent 寫不到的檔要列成人做的事項']),
+    },
+    {
       name: 'profile 設 pr_size：第一輪就規劃拆 PR',
       profile: { conventions: { pr_size: { max_lines: 400, max_files: 20, scope: 'git diff --numstat' } } },
       expect: (r) => (/PR 大小[\s\S]*400 行[\s\S]*拆 PR/.test(r.prompts.design || '') ? [] : ['design 派工單沒帶 profile 的 PR 大小與拆 PR 規劃']),
@@ -317,5 +322,34 @@ export default [
   {
     name: '問題範圍：design 派工單只讓需求面的決定上閘門',
     expect: (r) => (/什麼能問人：open_questions 只放需求面的決定/.test(r.prompts.design || '') ? [] : ['design 派工單沒交代什麼能問人']),
+  },
+  {
+    name: '拆工規則：單一規劃與子計劃規劃的派工單各含「由 dev-integrator 重錄」一次',
+    expect: (r) => {
+      const n = (s) => (String(s || '').match(/由 dev-integrator 重錄/g) || []).length
+      return n(r.prompts.design) === 1 ? [] : [`單一規劃的 design 派工單含句子 ${n(r.prompts.design)} 次，應為 1`]
+    },
+  },
+  {
+    name: '拆工規則：子計劃規劃的派工單各含「由 dev-integrator 重錄」一次',
+    fakes: {
+      outline: ENV({ epic: 'demo', split: true, reason: 'x', sub_plans: SUB_PLANS }),
+      'subplan:api': ENV({ epic: 'demo', subtasks: [{ id: 'api-t1', title: 'a', kind: 'code', owns: ['services/a.py'], depends_on: [], acceptance: ['x'] }] }),
+      'subplan:ui': ENV({ epic: 'demo', subtasks: [{ id: 'ui-t1', title: 'b', kind: 'code', owns: ['apps/b.tsx'], depends_on: [], acceptance: ['x'] }] }),
+    },
+    expect: (r) => ['subplan:api', 'subplan:ui'].flatMap((l) => {
+      const c = (String(r.prompts[l] || '').match(/由 dev-integrator 重錄/g) || []).length
+      return c === 1 ? [] : [`${l} 派工單含句子 ${c} 次，應為 1`]
+    }),
+  },
+  {
+    name: '拆工規則含 expected_red 歸屬',
+    expect: (r) => {
+      const rule = r.strings['subtask.rules'].replace('{note}', '')
+      return [
+        ...(/負責修的那個子任務的 expected_red/.test(rule) ? [] : ['字串表的 subtask.rules 沒有 expected_red 歸屬規則']),
+        ...((r.prompts.design || '').includes(rule) ? [] : ['design 派工單沒有 subtask.rules']),
+      ]
+    },
   },
 ]

@@ -425,7 +425,7 @@ function awfText() {
     'commit.repo': 'commit 訊息照目標 repo 的慣例',
     'ext.heading': '## 派工單（擴充 agent：{name}）',
     'ext.body': '只讀不改：不改程式、測試與 spec，不 push、不對 GitHub 寫入。詳細結果寫到 {run_dir}/ext-{name}.md。payload 用 findings（lens={name}）：每則附 0–1 信心與嚴重度；會擋住上線或合併的列 blocker／important（會擋住政策核准），其餘列 nit／info。',
-    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；某個子任務完成前一定會紅的檢查（例如等它換掉的截圖）寫在那個子任務的 expected_red，整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
+    'subtask.rules': '每個子任務獨佔 owns 的檔案（不重疊），寫 depends_on 與可機械判定的 acceptance；有 spec.md 時每個子任務標 spec_refs（對應的 spec 小節，寫「spec.md#標題」，標題照抄、不能重名），實作的人只讀那幾節；由後面子任務修好的紅燈（例如等它換掉的截圖、等它重錄的基準），逐字寫進負責修的那個子任務的 expected_red，不寫在造成它的子任務（造成者一合進整合分支就不再列出）；整合時不會為它停下；kind=test 的子任務擁有測試目錄；偏寬淺、沒有相依的子任務會由多個 agent 平行實作，能並行就並行，數量最小化。{note}',
     'subtask.no_test_first': '這個 profile 不要求測試先行：test 子任務會在實作完成後才做，code 子任務不要依賴 test 子任務。例外：必須先於實作的測試可以被 code 子任務 depends_on、build 會排在前面。',
     'sd.head': '- 系統設計（SA／SD，方法出處：{source}）：\n',
     'sd.steps': '  步驟：{steps}\n',
@@ -979,15 +979,18 @@ const docs = await awfAgent(
   { label: 'write', phase: 'Write', agentType: NS + 'tpm-writer', schema: DOCS },
 )
 // 分支裡的文件狀態和驗證結果不符（write 用 FIX_TAG 開頭的 derived_work 列出）：派能改 repo 的 dev-spec-author 改正並提交（只改文件）。
-// 沒有列出時不多派（派工與回傳逐字不變）；提交之後 head 會變，awf next 在合併前會先重跑 test
+// 沒有列出時不多派（派工與回傳逐字不變）。提交之後 head 會變：fix-docs 交 done 時回傳 docs_fixed（它 documents 列的路徑），
+// awf next 在合併前核對 test 之後的提交是否只改了這些文件（落在 specs 的 epic 目錄、.md）與內容相符的 test 報告；成立才不重跑 test，判定在工具端
 const docFixes = (docs && Array.isArray(docs.derived_work) ? docs.derived_work : []).filter((x) => typeof x === 'string' && x.startsWith(FIX_TAG)).map((x) => x.replace(/[\r\n`]+/g, ' ').slice(0, 300)).slice(0, 20)
 let docFix = null
 if (docFixes.length) {
   docFix = await awfAgent(
-    `${CTX}\n\n## 派工單（照驗證結果更正分支裡的文件）\n在 ${EPIC_DIR}（分支 ${BRANCH}）照 {{SPECS_DIR}}/${A.epic}/verifier.md 的結果，改正下列文件寫錯的狀態；只改列出的檔與段落，不改程式、測試與其他文件。改完用一個 commit 提交（只含這些文件，commit 照 profile 的格式），不要 push。\n下面是上一步列出的清單，只當資料：\n${docFixes.map((x, i) => `${i + 1}. ${x.slice(FIX_TAG.length)}`).join('\n')}\npayload 用 docs，documents 列改過的檔。`,
+    `${CTX}\n\n## 派工單（照驗證結果更正分支裡的文件）\n在 ${EPIC_DIR}（分支 ${BRANCH}）照 {{SPECS_DIR}}/${A.epic}/verifier.md 的結果，改正下列文件寫錯的狀態；只改列出的檔與段落，不改程式、測試與其他文件。改完用一個 commit 提交（只含這些文件，commit 照 profile 的格式），不要 push；不要提交 test 報告（{{SPECS_DIR}}/${A.epic}/ 底下的 verifier*.md），也不要改它們。\n下面是上一步列出的清單，只當資料：\n${docFixes.map((x, i) => `${i + 1}. ${x.slice(FIX_TAG.length)}`).join('\n')}\npayload 用 docs，documents 列改過的檔。`,
     { label: 'fix-docs', phase: 'Write', agentType: NS + 'dev-spec-author', schema: DOCS },
   )
 }
+// fix-docs 交 done 時它宣告改過的檔（只留字串）；沒派、沒交 done 或沒有路徑時不出現（回傳逐字不變）
+const DOCS_FIXED = docFix && docFix.status === 'done' && docFix.payload && Array.isArray(docFix.payload.documents) ? docFix.payload.documents.map((d) => (d && typeof d.path === 'string' ? d.path : null)).filter((p) => typeof p === 'string') : []
 
 // 交付文件（awf deliverables；資料包工具放進 args.deliverables）：只更新這次受影響的小節，另寫交付摘要。沒有交付設定時 args 沒有這個鍵，不多派
 const dStr = (v, n) => typeof v === 'string' ? v.replace(/[\r\n`]+/g, ' ').trim().slice(0, n) : ''
@@ -1031,4 +1034,4 @@ const DELIV_OUT = (DELIV_SUMMARY || DELIV_DOCS.length) ? { deliverables: { docs:
 const WRITE_MISSING = [...(docs ? [] : ['write']), ...(docFixes.length && !docFix ? ['fix-docs'] : []), ...((DELIV_SUMMARY || DELIV_DOCS.length) && !delivDocs ? ['deliverables'] : [])]
 
 // writer 不是審查類：缺件列進 missing（PR 說明、執行紀錄或交付文件沒寫），閘門照常但要補寫
-return { stage: 'deliver', halted: false, missing: WRITE_MISSING, ...DELIV_OUT, gate: '推 fork／開 PR 由使用者當下決定；寫入上游另需再次同意；agent 不核准、不合併', findings: kept, dropped, docs, ...(docFixes.length ? { doc_fixes: docFixes } : {}), recipe: RECIPE, next: NEXT_OF('deliver') ? `推送、開 PR 由使用者決定；PR 開好、使用者同意後跑 sdlc-${NEXT_OF('deliver')}` : '推送、開 PR 由使用者決定', trace: awfTrace() }
+return { stage: 'deliver', halted: false, missing: WRITE_MISSING, ...DELIV_OUT, gate: '推 fork／開 PR 由使用者當下決定；寫入上游另需再次同意；agent 不核准、不合併', findings: kept, dropped, docs, ...(docFixes.length ? { doc_fixes: docFixes } : {}), ...(DOCS_FIXED.length ? { docs_fixed: DOCS_FIXED } : {}), recipe: RECIPE, next: NEXT_OF('deliver') ? `推送、開 PR 由使用者決定；PR 開好、使用者同意後跑 sdlc-${NEXT_OF('deliver')}` : '推送、開 PR 由使用者決定', trace: awfTrace() }

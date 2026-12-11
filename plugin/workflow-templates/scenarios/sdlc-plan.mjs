@@ -428,6 +428,19 @@ const V04 = [
 export default [
   { ...ext, fakes: { ...ext.fakes, ...FEATURE_TRIAGE } },
   {
+    name: '拆工規則：沒有 design 段的 recipe（bugfix）的 tasks 派工單含「由 dev-integrator 重錄」一次',
+    profile: RP, args: { recipe: 'bugfix' }, fakes: { tasks: TASKS('bugfix') },
+    expect: (r) => {
+      const c = (String(r.prompts.tasks || '').match(/由 dev-integrator 重錄/g) || []).length
+      return c === 1 ? [] : [`tasks 派工單含句子 ${c} 次，應為 1`]
+    },
+  },
+  {
+    name: '拆工規則：有 design 段的 recipe（feature）的 plan 派工單不含「由 dev-integrator 重錄」',
+    profile: RP, args: { recipe: 'feature' }, fakes: { ...FEATURE_TRIAGE },
+    expect: (r) => Object.entries(r.prompts).filter(([, p]) => /由 dev-integrator 重錄/.test(String(p))).map(([k]) => `${k} 派工單不該含句子`),
+  },
+  {
     name: 'profile 有系統設計方法：skeptic 檢查 SA',
     profile: SD_PROFILE,
     fakes: { ...FEATURE_TRIAGE, 'challenge:intent': (base, prompt) => { if (!/檢查 SA/.test(prompt) || !/標成假設/.test(prompt)) throw new Error('plan 的 skeptic 沒有檢查 SA'); return base } },
@@ -706,19 +719,19 @@ export default [
     name: '可設定：沒設 tasks_rule → diagnose 的 tasks 派工單照內建（先寫會失敗的重現測試）',
     // 內建那一句以測試先行為前提：明寫 test_first=true（專案的 profile 可能是不測試先行）
     profile: { ...RP, stages: { build: { test_first: true, guidance: 'x' } } }, args: { recipe: 'bugfix' }, fakes: { tasks: TASKS('bugfix') },
-    expect: (r) => (/寫成可驗證的指令）。第一個子任務是寫會失敗的重現測試（kind=test），修正的子任務依賴它。\n2\. /.test(r.prompts.tasks || '') ? [] : ['沒設定時 tasks 的派工單要和原本逐字相同']),
+    expect: (r) => (/寫成可驗證的指令）。第一個子任務是寫會失敗的重現測試（kind=test），修正的子任務依賴它。修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。[^\n]*\n2\. /.test(r.prompts.tasks || '') ? [] : ['沒設定時 tasks 的派工單要和原本逐字相同']),
   },
   {
     name: '可設定：plan_modes.diagnose.tasks_rule → tasks 的派工單照設定；別的 plan_mode 不受影響',
     profile: { ...RP, plan_modes: { diagnose: { sections: ['現象', '重現步驟', '預期行為', '根因'], tasks_rule: '示範客戶 ACME 的做法：先補監控告警的子任務，再修正。' } } },
     args: { recipe: 'bugfix' }, fakes: { tasks: TASKS('bugfix') },
-    expect: (r) => (/寫成可驗證的指令）。示範客戶 ACME 的做法：先補監控告警的子任務，再修正。\n2\. /.test(r.prompts.tasks || '') && !/重現測試（kind=test）/.test(r.prompts.tasks || '') ? [] : ['tasks 的派工單沒有照 tasks_rule']),
+    expect: (r) => (/寫成可驗證的指令）。示範客戶 ACME 的做法：先補監控告警的子任務，再修正。修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。[^\n]*\n2\. /.test(r.prompts.tasks || '') && !/重現測試（kind=test）/.test(r.prompts.tasks || '') ? [] : ['tasks 的派工單沒有照 tasks_rule']),
   },
   {
     name: '可設定：tasks_rule 不合法（空白、不是字串、太長）→ 照內建',
     profile: { ...RP, plan_modes: { diagnose: { sections: ['現象', '重現步驟', '預期行為', '根因'], tasks_rule: '   ' } }, stages: { build: { test_first: true, guidance: 'x' } } },
     args: { recipe: 'bugfix' }, fakes: { tasks: TASKS('bugfix') },
-    expect: (r) => (/第一個子任務是寫會失敗的重現測試（kind=test），修正的子任務依賴它。\n2\. /.test(r.prompts.tasks || '') ? [] : ['不合法的 tasks_rule 要退回內建']),
+    expect: (r) => (/第一個子任務是寫會失敗的重現測試（kind=test），修正的子任務依賴它。修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。[^\n]*\n2\. /.test(r.prompts.tasks || '') ? [] : ['不合法的 tasks_rule 要退回內建']),
   },
   {
     // test_first=false 時 build 段忽略 code 對 test 的相依：內建那句「修正依賴重現測試」會和它矛盾，改成修正後補回歸測試
@@ -902,6 +915,23 @@ export default [
         ...(/什麼能問人：open_questions 只放需求面的決定/.test(r.prompts.intent || '') ? [] : ['intent 派工單沒交代什麼能問人']),
         ...(up.every((v) => /沒有設定上游，不評估上游衝突|唯讀查上游 \S/.test(v)) ? [] : ['上游角度在沒設定上游時要直接回報、不發問']),
         ...notHalted(r),
+      ]
+    },
+  },
+  {
+    // 衍 3、衍 5：沒有 design 段的 recipe 在 plan 段拆工，派工單要含禁寫路徑與 expected_red 歸屬規則
+    name: '拆工：禁寫路徑列為人做的事項',
+    profile: RP, args: { recipe: 'bugfix' }, fakes: { tasks: TASKS('bugfix') },
+    expect: (r) => (/team agent 寫不到[\s\S]*不放進任何子任務的 owns[\s\S]*人做的事項/.test(r.prompts.tasks || '') ? [] : ['tasks 派工單沒有禁寫路徑的規則']),
+  },
+  {
+    name: '拆工：expected_red 寫在負責修的子任務',
+    profile: RP, args: { recipe: 'bugfix' }, fakes: { tasks: TASKS('bugfix') },
+    expect: (r) => {
+      const rule = r.strings['subtask.rules'].replace('{note}', '')
+      return [
+        ...(/負責修的那個子任務的 expected_red/.test(rule) ? [] : ['字串表的 subtask.rules 沒有 expected_red 歸屬規則']),
+        ...((r.prompts.tasks || '').includes(rule) ? [] : ['tasks 派工單沒有接上拆子任務規則 subtask.rules']),
       ]
     },
   },
