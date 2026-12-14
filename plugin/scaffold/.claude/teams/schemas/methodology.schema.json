@@ -903,7 +903,7 @@
           "type": "object",
           "description": "選填：分支怎麼跟上 base（sdlc-sync 與 awf sync-branch 讀它）。沒寫＝auto",
           "properties": {
-            "strategy": {"enum": ["auto", "rebase", "merge", "transit"], "description": "auto＝已跟上不動；未推送且無衝突 rebase；已推送且無衝突把 base merge 進來；有衝突走中轉分支。固定值遇到做不到的情況一律停下交人"},
+            "strategy": {"enum": ["auto", "rebase", "merge", "transit"], "description": "auto＝已跟上不動；未推送且無衝突 rebase（分支含合併 commit 時改 merge，rebase 會重放已解過的衝突）；已推送且無衝突把 base merge 進來；有衝突走中轉分支。固定值遇到做不到的情況一律停下交人"},
             "transit_naming": {"type": "string", "minLength": 1, "description": "中轉分支命名，可用 <短名>、<base>、<YYYYMMDD>；前綴要在 guard.config 的 allowed_branch_prefixes 裡"},
             "backup_ref": {"type": "string", "pattern": "^refs/backup/", "maxLength": 200, "description": "選填：rebase 前備份 ref 的樣式（沒寫用 refs/backup/<branch>-<date>）。一定要在 refs/backup/ 底下，<branch>（分支名，/ 換成 -）與 <date>（YYYYMMDD）各出現一次；其餘只能是英數與 . _ - /。不合規則時工具用內建的樣式"}
           },
@@ -972,7 +972,78 @@
           }
         },
         "triggers": {"type": "array", "minItems": 1, "items": {"enum": ["pull_request", "push", "workflow_dispatch"]}, "description": "觸發時機；預設只有 pull_request"},
-        "runs_on": {"description": "runner 標籤（字串，或自架 runner 用的字串陣列）；預設 ubuntu-latest"}
+        "runs_on": {"description": "runner 標籤（字串，或自架 runner 用的字串陣列）；預設 ubuntu-latest"},
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "選填：測試分層，一項一層、也是一個 job。有它時不能同時寫 jobs（語意規則報錯）。when 不含 pr 也不含 merge_queue 的層是延後層，要寫 owner 與 notify",
+          "items": {
+            "type": "object",
+            "required": ["id", "run", "when"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$", "description": "層的代號，也是 job id（不能重複）"},
+              "name": {"type": "string", "minLength": 1, "description": "GitHub 上的 check 名稱（不能重複）；沒寫用 id"},
+              "run": {"type": "string", "minLength": 1, "description": "這一層要跑的指令（可以多行），規則同 jobs[].run"},
+              "selector": {"type": "string", "minLength": 1, "description": "選填：這一層在標記系統裡的選擇式（pytest -m 運算式、Jest project 名、nextest filterset）；工具只存取、不解讀"},
+              "when": {"type": "array", "minItems": 1, "items": {"enum": ["pr", "merge_queue", "post_merge", "schedule", "release", "manual"]}, "description": "什麼時候跑：pr、merge_queue（合併佇列）、post_merge（合併後推到分支）、schedule（排程，要寫 cron）、release、manual"},
+              "paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "選填：glob；有寫時改動檔命中其中一個才跑"},
+              "branches": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "選填：PR 的目標分支或 push 的分支；@base＝主線、@integration＝ci.integration_branch"},
+              "cron": {"type": "string", "pattern": "^[0-9*/,\\- ]+$", "description": "when 含 schedule 時必填：五欄 cron"},
+              "role": {"type": "string", "enum": ["important", "unit", "docs"], "description": "選填：important＝重要層（沒標層級的測試算這層）、unit＝build 段單元測試指令、docs＝只改文件時重跑的層；每個 role 至多一層"},
+              "required": {"type": "boolean", "description": "必過；預設 false"},
+              "owner": {"type": "string", "minLength": 1, "description": "延後層必填：失敗時的負責人"},
+              "notify": {
+                "type": "object",
+                "required": ["by", "to"],
+                "additionalProperties": false,
+                "description": "延後層必填：失敗時怎麼通知",
+                "properties": {
+                  "by": {"enum": ["issue", "command", "none"], "description": "issue＝開 issue、command＝跑專案指定的通知指令、none＝只記錄"},
+                  "to": {"type": "string", "minLength": 1, "description": "收件人或指令名稱；不能寫運算式"}
+                }
+              }
+            }
+          }
+        },
+        "tier_rules": {
+          "type": "array",
+          "description": "選填：依風險升級的規則，只能加層、不能減層",
+          "items": {
+            "type": "object",
+            "required": ["id", "escalate"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$"},
+              "paths": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "改動檔命中這些 glob 時升級"},
+              "modifiers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "run 帶這些 modifier（例如 security、migration、public_api）時升級"},
+              "escalate": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "[\"all\"]＝全部層，或要加跑的層 id"}
+            }
+          }
+        },
+        "marker": {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "description": "選填：測試層級標記的方式",
+          "properties": {
+            "kind": {"enum": ["pytest", "jest", "nextest", "list"]},
+            "list_file": {"type": "string", "minLength": 1, "description": "kind 是 list 時必填：層級清單檔（專案內相對路徑）"}
+          }
+        },
+        "switches": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "選填：分層相關功能的開關，預設全部 false",
+          "properties": {
+            "quarantine": {"type": "boolean", "description": "不穩定測試隔離區"},
+            "acceptance_as_evidence": {"type": "boolean", "description": "驗收測試可以只當證據、不合併"},
+            "docs_only_rerun": {"type": "boolean", "description": "test 之後只改文件時只重跑 docs 層"}
+          }
+        },
+        "integration_branch": {"type": "string", "pattern": "^[A-Za-z0-9._/-]{1,100}$", "description": "選填：小需求合在一起跑的整合分支；預設 integration"},
+        "aggregate_name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$", "description": "選填：彙總 job 的名稱；預設 ci-gate"},
+        "template": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,39}$", "description": "選填：套用過的範本 id（純註記）"}
       },
       "additionalProperties": false
     },

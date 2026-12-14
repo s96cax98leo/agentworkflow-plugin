@@ -22,7 +22,7 @@ const shapeCase = ([name, args, key]) => ({
 })
 
 // ---- build-gate-baseline（BG-1～BG-6、BG-10）：紅燈基線與 early test ----
-// 除 BG-6 外都不覆寫 test_first（見上方註解：smoke_init 檢查 phases）
+// 除 BG-6 外都不覆寫 test_first（見上方註解：smoke_init 檢查 phases）；乾跑（check_workflows.mjs 的 checkTestFirst）會擋寫死，BG-6 在情境上用例外欄位宣告唯一例外（欄位名見該函式）
 const bgProfile = (build) => (p) => ({ stages: { ...(p.stages || {}), build: { ...((p.stages || {}).build || {}), ...build } } })
 // 讀內嵌 profile 的 test_first、不覆寫（smoke_init 用整份乾跑經過的 phases 檢查開關，固定成另一種會讓 Red／Tests 混進去）。
 // 情境依序執行：profile 函式先被呼叫，expect 再讀同一個情境記下的值；判斷和 sdlc-build.js 一樣（只有 === false 才是補測試）
@@ -113,6 +113,36 @@ export const BL_SCENARIOS = [
       const n = (p.match(/rules\.md 專案規則的 verify 指令/g) || []).length
       if (n !== 1) errs.push(`「rules.md 專案規則的 verify 指令」應只出現 1 次（RUN_BRIEF 另有一句不計），實際 ${n}`)
       if (!p.includes('判不出時跑全部')) errs.push('缺「判不出時跑全部」')
+      return errs
+    },
+  },
+  {
+    name: 'S-11 check_regex 吻合 → 整合派工單給 -m 標題寫法（build(<epic>): merge … into …），不含署名行',
+    profile: (p) => ({ conventions: { ...(p.conventions || {}), commit: { ...((p.conventions || {}).commit || {}), check_regex: '^build\\(.+\\): merge .+ into .+$' } } }),
+    expect: (r) => {
+      const p = r.prompts['integrate:layer1'] || ''
+      const errs = []
+      if (!/ -m '<標題>'/.test(p)) errs.push('缺 -m 寫法')
+      if (!/- \S+：build\(.+\): merge \S+ into \S+/.test(p)) errs.push('缺各分支的標題')
+      if (/Co-Authored-By/.test(p.split('各分支的標題')[1] || '')) errs.push('不該給署名行')
+      return errs
+    },
+  },
+  {
+    name: 'S-12 check_regex 不吻合 → 整合派工單沒有 -m 寫法',
+    profile: (p) => ({ conventions: { ...(p.conventions || {}), commit: { ...((p.conventions || {}).commit || {}), check_regex: '^NEVER-MATCH$' } } }),
+    expect: (r) => ((r.prompts['integrate:layer1'] || '').includes("-m '<標題>'") ? ['check_regex 不吻合時不該給 -m'] : []),
+  },
+  {
+    name: 'S-5 integrate=merge 加吻合的 check_regex → 整合派工單含 git merge -m \'、各分支標題行、不含 --no-ff',
+    profile: (p) => ({ conventions: { ...(p.conventions || {}), branch: { ...((p.conventions || {}).branch || {}), integrate: 'merge' }, commit: { ...((p.conventions || {}).commit || {}), check_regex: '^build\\(.+\\): merge .+ into .+$' } } }),
+    expect: (r) => {
+      const p = r.prompts['integrate:layer1'] || ''
+      const errs = []
+      if (!p.includes("git merge -m '")) errs.push("缺 git merge -m '")
+      if (!/- \S+：build\(.+\): merge \S+ into \S+/.test(p)) errs.push('缺各分支的標題行')
+      if (p.includes('--no-ff -m')) errs.push('不該含 --no-ff -m')
+      if (/git merge --no-ff -m/.test(p)) errs.push('不該含 git merge --no-ff -m')
       return errs
     },
   },
@@ -218,7 +248,7 @@ export const BG_SCENARIOS = [
   },
   {
     name: 'BG-6 early test：test_first=false 且 code 依賴 test → Tests:t0 先於 Implement:t1，整合在前，最後不重複派',
-    profile: bgProfile({ test_first: false }), args: { subtasks: SAMPLE_SUBTASKS() },
+    profile: bgProfile({ test_first: false }), allowHardcodedTestFirst: true, args: { subtasks: SAMPLE_SUBTASKS() },
     expect: (r) => {
       const errs = []
       const at = (l) => r.labels.indexOf(l)
@@ -229,6 +259,55 @@ export const BG_SCENARIOS = [
       return errs
     },
   },
+  (() => {
+    // T4：late test 之間的相依（t4 依 t2、t3）：runTests 依彼此的相依分層，t2、t3 同層同時派，整合後才派 t4。
+    // 不覆寫 test_first（smoke_init 用整份乾跑的 phases 檢查開關）：讀內嵌 profile 決定階段名是 Red 還是 Tests
+    const lateSubs = () => [
+      { id: 't1', title: '實作', kind: 'code', owns: ['src/a.rs'], depends_on: [], acceptance: ['a'] },
+      { id: 't2', title: '測二', kind: 'test', owns: ['tests/b.rs'], depends_on: [], acceptance: ['b'] },
+      { id: 't3', title: '測三', kind: 'test', owns: ['tests/c.rs'], depends_on: [], acceptance: ['c'] },
+      { id: 't4', title: '測四', kind: 'test', owns: ['tests/d.rs'], depends_on: ['t2', 't3'], acceptance: ['d'] },
+    ]
+    const tracker = concTracker()
+    const tf = readTestFirst()
+    const ph = () => (tf.seen.tf ? 'Red' : 'Tests')
+    return {
+      name: 'late test 相依分層：t4 依 t2、t3 → t2、t3 同時派，整合後才派 t4',
+      profile: tf.profile, args: { subtasks: lateSubs() },
+      fakes: { 'Tests:t2': tracker.wrap('late'), 'Tests:t3': tracker.wrap('late'), 'Red:t2': tracker.wrap('late'), 'Red:t3': tracker.wrap('late') },
+      expect: (r) => {
+        const errs = []
+        const at = (l) => r.labels.indexOf(l)
+        const P = ph()
+        const i2 = at(`${P}:t2`), i3 = at(`${P}:t3`), i4 = at(`${P}:t4`), g1 = at(`integrate:${P === 'Red' ? 'red' : 'tests'}`)
+        if (!(i2 >= 0 && i3 >= 0 && i4 >= 0 && g1 >= 0)) return [`缺派工：${r.labels.join(' → ')}`]
+        if (!(Math.max(i2, i3) < g1 && g1 < i4)) errs.push(`${P}:t4 要在 t2、t3 那一層整合之後才派：${r.labels.join(' → ')}`)
+        if (tracker.st.byPrefix.late !== 2) errs.push(`t2、t3 應同時派（最大同時數 2）：${JSON.stringify(tracker.st.byPrefix)}`)
+        if (out(r).halted) errs.push(`不該 halted：${out(r).halt_reason}`)
+        return errs
+      },
+    }
+  })(),
+  (() => {
+    const tf = readTestFirst()
+    return {
+      name: 'late test 相依分層缺件：t2 沒交件 → halted，t4 沒有派出',
+      profile: tf.profile,
+      args: { subtasks: [
+        { id: 't1', title: '實作', kind: 'code', owns: ['src/a.rs'], depends_on: [], acceptance: ['a'] },
+        { id: 't2', title: '測二', kind: 'test', owns: ['tests/b.rs'], depends_on: [], acceptance: ['b'] },
+        { id: 't3', title: '測三', kind: 'test', owns: ['tests/c.rs'], depends_on: [], acceptance: ['c'] },
+        { id: 't4', title: '測四', kind: 'test', owns: ['tests/d.rs'], depends_on: ['t2', 't3'], acceptance: ['d'] },
+      ] },
+      fakes: { 'Tests:t2': NONE, 'Red:t2': NONE },
+      expect: (r) => {
+        const errs = []
+        if (out(r).halted !== true) errs.push('t2 缺件要 halted: true')
+        if (r.labels.includes('Tests:t4') || r.labels.includes('Red:t4')) errs.push(`t4 不該派出：${r.labels.join(' → ')}`)
+        return errs
+      },
+    }
+  })(),
   // 「沒有 code 依賴 test 時順序與 label 不變」由既有情境涵蓋；這裡不再加 test_first=false 的情境（smoke_init 用整份乾跑經過的 phases 檢查預設 profile 沒有走 Tests）
 ]
 
@@ -285,6 +364,86 @@ export const FI_SCENARIOS = [
       if (!/自動算已整合/.test(o.next || '')) errs.push(`halt 的 next 要提示自動算已整合：${JSON.stringify(o.next)}`)
       return errs
     },
+  },
+]
+
+// ---- ci-tiers 的 build 檢查點（TS-10、AC-2.4）：unit_cmds 有值時 implementer 與 integrator 各一個檢查點 ----
+const TIER_SUBS = () => [{ id: 'u1', title: '後端', kind: 'code', owns: ['crates/a/src/lib.rs'], depends_on: [], acceptance: ['測 a'] }]
+const TIER_CMD = 'cargo nextest run -p a -- lib'
+const tierDone = (b) => ({ ...b, status: 'done' })
+const tierInt = (uc) => (b) => ({ ...b, status: 'done', payload: { ...b.payload, ...(uc === undefined ? {} : { unit_check: uc }) } })
+const tierPrompts = (r) => Object.entries(r.prompts).filter(([l]) => l.startsWith('Implement:') || l.startsWith('integrate:'))
+export const TIER_SCENARIOS = [
+  {
+    name: '分層檢查點：兩點都全過 → implementer 與整合派工單都帶指令、不 halted',
+    args: { subtasks: TIER_SUBS(), unit_cmds: { u1: TIER_CMD } },
+    fakes: { 'Implement:u1': tierDone, 'integrate:layer1': tierInt({ command: TIER_CMD, exit: 0 }) },
+    expect: (r) => {
+      const impl = r.prompts['Implement:u1'] || ''
+      const integ = r.prompts['integrate:layer1'] || ''
+      return [
+        ...(impl.includes(TIER_CMD) && /沒全過不 commit/.test(impl) ? [] : ['implementer 派工單要有單元指令與「沒全過不 commit」']),
+        ...(/標層級/.test(impl) ? [] : ['implementer 派工單要有「寫測試時標層級」']),
+        ...(integ.includes(TIER_CMD) && /unit_check/.test(integ) ? [] : ['整合派工單要有單元指令與 unit_check 回報要求']),
+        ...(out(r).halted ? [`不該 halted：${out(r).halt_reason}`] : []),
+        ...(out(r).failures && out(r).failures.length === 0 && (out(r).integrations || []).length === 1 ? [] : ['整合應該完成且沒有 failures']),
+      ]
+    },
+  },
+  {
+    name: '分層檢查點：實作後單元測試失敗 → implementer 回報未 commit（needs_decision），整合不開始、halted',
+    args: { subtasks: TIER_SUBS(), unit_cmds: { u1: TIER_CMD } },
+    fakes: { 'Implement:u1': (b) => ({ ...b, status: 'needs_decision', summary: `單元測試沒過，未 commit：${TIER_CMD}` }) },
+    expect: (r) => [
+      ...(r.labels.some((l) => l.startsWith('integrate:')) ? [`實作沒過不該開始整合：${r.labels.join(',')}`] : []),
+      ...(out(r).halted === true ? [] : ['要 halted']),
+      ...((out(r).integrated || []).includes('u1') ? ['u1 不該算整合完成'] : []),
+    ],
+  },
+  {
+    name: '分層檢查點：實作後通過、整合後 unit_check exit 非 0 → halted 且不算整合完成',
+    args: { subtasks: TIER_SUBS(), unit_cmds: { u1: TIER_CMD } },
+    fakes: { 'Implement:u1': tierDone, 'integrate:layer1': tierInt({ command: TIER_CMD, exit: 101 }) },
+    expect: (r) => [
+      ...(out(r).halted === true && /單元測試檢查點沒過/.test(out(r).halt_reason || '') ? [] : [`要 halted 且說明檢查點沒過：${JSON.stringify(out(r).halt_reason)}`]),
+      ...((out(r).integrated || []).includes('u1') ? ['u1 不該算整合完成'] : []),
+      ...((out(r).remaining_subtasks || []).some((x) => x.id === 'u1') ? [] : ['u1 要留在 remaining_subtasks']),
+      ...((out(r).failures || []).some((f) => f.result === 'unit_check_failed') ? [] : ['failures 要記 unit_check_failed']),
+    ],
+  },
+  {
+    name: '分層檢查點：整合後沒有 unit_check 回報 → halted（缺回報不當通過）',
+    args: { subtasks: TIER_SUBS(), unit_cmds: { u1: TIER_CMD } },
+    fakes: { 'Implement:u1': tierDone, 'integrate:layer1': tierInt(undefined) },
+    expect: (r) => [
+      ...(out(r).halted === true && /缺 unit_check 回報/.test(out(r).halt_reason || '') ? [] : [`要 halted 且說明缺回報：${JSON.stringify(out(r).halt_reason)}`]),
+      ...((out(r).integrated || []).includes('u1') ? ['u1 不該算整合完成'] : []),
+    ],
+  },
+  {
+    name: '分層檢查點：unit_cmds 的指令含反引號 → 開工前 halted、不派工',
+    args: { subtasks: TIER_SUBS(), unit_cmds: { u1: 'cargo test `x`' } },
+    expect: (r) => [
+      ...(out(r).halted === true && /unit_cmds/.test(out(r).halt_reason || '') ? [] : ['要 halted 並說明 unit_cmds']),
+      ...(r.labels.length === 0 ? [] : [`不該派工：${r.labels.join(',')}`]),
+    ],
+  },
+  {
+    name: '分層檢查點：沒開分層（沒有 unit_cmds、或空物件）→ 派工單沒有分層文字、不 halted',
+    args: { subtasks: TIER_SUBS(), unit_cmds: {} },
+    expect: (r) => [
+      ...tierPrompts(r).filter(([, p]) => /分層|unit_check/.test(p)).map(([l]) => `${l} 不該出現分層文字`),
+      ...(tierPrompts(r).length ? [] : ['要有 Implement 與 integrate 派工單']),
+      ...(out(r).halted ? [`不該 halted：${out(r).halt_reason}`] : []),
+    ],
+  },
+  {
+    name: '分層檢查點：unit_cmds 只列別的子任務 → 這個子任務的派工單沒有單元指令',
+    args: { subtasks: TIER_SUBS(), unit_cmds: { zz: TIER_CMD } },
+    expect: (r) => [
+      ...((r.prompts['Implement:u1'] || '').includes(TIER_CMD) ? ['u1 的派工單不該有別人的指令'] : []),
+      ...((r.prompts['integrate:layer1'] || '').includes(TIER_CMD) ? ['整合派工單不該有別人的指令'] : []),
+    ],
   },
 ]
 
@@ -718,6 +877,7 @@ export default [
   ...BG_SCENARIOS,
   ...BL_SCENARIOS,
   ...FI_SCENARIOS,
+  ...TIER_SCENARIOS,
   {
     // DR-4：args.regen 為 true 只派一個 regen:baselines（dev-integrator），不做實作與整合
     name: '重錄基準：args.regen=true → 只有一個 regen:baselines 派工且 agentType 為 dev-integrator，回傳 regen: true',

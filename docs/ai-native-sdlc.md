@@ -36,7 +36,8 @@
                                ▼（沒有閘門；halted 就停下交人）
 ┌───────────────────────── sdlc-sync ─────────────────────────┐
 │ dev-integrator：awf sync-branch plan 選策略 → apply              │
-│   已跟上：不動｜沒推送且沒衝突：rebase｜已推送且沒衝突：merge main │
+│   已跟上：不動｜沒推送、沒衝突、無合併 commit：rebase            │
+│   已推送（或含合併 commit）且沒衝突：merge main                   │
 │   有衝突：從 main 開中轉分支，把分支 merge 進來解衝突              │
 │ workflow 核對衝突清單；head 變了就由 test 重新驗證                 │
 └──────────────────────────────┬──────────────────────────────┘
@@ -113,11 +114,12 @@ build 完、test 前跑一次；merge 段因 PR 落後 base 或有衝突回傳 `
 | 情況 | auto 選的策略 | 做法 |
 |---|---|---|
 | 已跟上 base | none | 不動 |
-| 沒推送過、沒衝突 | rebase | 先留 `refs/backup/<分支>-<日期>`（樣式可用 profile 的 `conventions.sync.backup_ref` 改，只能在 `refs/backup/` 底下），再 rebase 到 base；歷史線性，不需要 force push |
+| 沒推送過、沒衝突、分支沒有合併 commit | rebase | 先留 `refs/backup/<分支>-<日期>`（樣式可用 profile 的 `conventions.sync.backup_ref` 改，只能在 `refs/backup/` 底下），再 rebase 到 base；歷史線性，不需要 force push |
+| 沒推送過、沒衝突、分支含合併 commit | merge | 不選 rebase：rebase 會重放已解過的衝突；`rev-list --merges <base>..<分支>` 數到的合併 commit（含先前從 base merge 進來的）都算，改 `merge --no-ff` 跟上 base |
 | 已推送過、沒衝突 | merge | 把 base `merge --no-ff` 進分支；已推送的分支 rebase 要 force push，hook 一律擋 |
 | 有衝突（`git merge-tree` 預測） | transit | 從 base 開中轉分支（預設 `merge/<短名>-into-<base>-<YYYYMMDD>`），把分支 merge 進來，在中轉分支上解衝突並分類；`check-transit` 擋殘留衝突標記與「解衝突時順便改了別的檔」；之後用 `awf publish --supersedes <原 PR>` 開 PR 取代原 PR，由 steward 照常走 merge gate |
 
-- 固定策略做不到時（例如固定 rebase 但分支已推送、固定 merge 但有衝突）一律停下交人，不自動換策略。
+- 固定策略做不到時（例如固定 rebase 但分支已推送、固定 merge 但有衝突）一律停下交人，不自動換策略。固定 rebase 遇到分支含合併 commit 只在 plan 的 `warnings` 提醒，不停下。
 - 只要策略不是 none，head 就變了；驗證證據綁 head SHA，所以一定要重跑 `sdlc-test`。走了中轉分支時，之後的 `sdlc-test`、`sdlc-deliver` 用 `branch` arg 帶中轉分支名。
 - 中轉分支併到 main 的最後一步一定經過 PR：任何人都不能直接 push main。
 
@@ -202,7 +204,7 @@ build 完、test 前跑一次；merge 段因 PR 落後 base 或有衝突回傳 `
 
 ## 6. commit 與分支規則
 
-- commit 格式照 profile 的 `conventions.commit`；default profile 是 Conventional Commits：`docs(<epic>): …`、`test(<story>): …`、`feat(<story>): …`、`fix(<story>): …`。profile 設了 `check_regex` 時，`awf check-rules --git` 會檢查標題。
+- commit 格式照 profile 的 `conventions.commit`；default profile 是 Conventional Commits：`docs(<epic>): …`、`test(<story>): …`、`feat(<story>): …`、`fix(<story>): …`。profile 設了 `check_regex` 時，`awf check-rules --git` 會檢查標題。合併 commit（parent 數 ≥ 2）略過不檢查，輸出列出略過數。
 - commit 結尾只加 `{{ATTRIBUTION_LINE}}`。
 - 新分支只用允許的前綴（`{{BRANCH_PREFIX}}` 等，見 `rules.md`）；不 force push、不 `--no-verify`。
 - 改寫歷史前先留備份（`refs/backup/…` 的 ref，或本機的 `backup/…` 分支，見 `rules.md` 規則 21），改寫後更新文件裡引用的 SHA。

@@ -107,6 +107,11 @@
 - **程式內部出錯時依身分分開**：規則已經開始跑才出錯，而且這次是 team agent（模版角色、登記的擴充 agent），一律擋下：規則沒跑完等於沒檢查，最小規則又不管寫入範圍與 `awf` 子指令。主 session 與使用者自己的 agent 照最小規則，所以使用者不會被鎖死。
 - **`guard.config.json` 讀不懂時**：模版角色的寫入全部擋下（讀與唯讀指令照常），主 session 照預設值的規則，可以直接修設定檔。
 
+### 受保護目錄與模版 worktree 的例外
+
+- 回歸基準（`parity_dirs`）與驗收測試目錄（`acceptance_test_dirs`）：dev-implementer 不能寫，Edit／Write 與 shell 寫入都擋；build 段存檔時也核對子任務提交，改到這兩個目錄判 invalid。這是流程的閘門，不是信任邊界；能繞過 hook 的寫法見上面〈守門擋不住的寫法〉。
+- `awf build` 的放行只限模版 repo 的連結 worktree 內、目標是 `plugin/workflow-templates/`。使用者專案的 `awf build` 照擋，team agent 不能藉此寫 `.claude/workflows/` 或 `.wf/`。
+
 ### 要更嚴格：project 模式
 
 需要「hook 跑不起來就擋」的專案（例如啟用 `auto_merge`），用 project 模式：

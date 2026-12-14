@@ -947,12 +947,15 @@ const REVIEW_PACK = (typeof A.review_pack === 'string' && A.review_pack.replace(
 const REVIEW_PACK_NOTE = REVIEW_PACK ? `\n審查資料包（開工先讀這份，各審查軸共用：改動的檔與統計、對應的 spec 小節已經附上內文、要對照的限制文件；spec 的其他小節要看時照它最後列的行號範圍讀，不用整份讀）：${REVIEW_PACK}` : ''
 // 擴充 agent 和四軸一起審，發現一樣經 skeptic 反駁
 if (R.errors.length || unknownAxes.length || !AXES.length) return { stage: 'deliver', halted: true, halt_reason: `recipe 解析有錯：${[...R.errors, ...unknownAxes.map((k) => `不認得的審查軸：${k}`), ...(AXES.length ? [] : ['沒有任何審查軸'])].join('；')}`, missing: [], gate: null, findings: [], dropped: 0, docs: null, recipe: RECIPE, next: '修正 args.recipe／modifiers 後重跑 sdlc-deliver', trace: awfTrace() }
+// 各審查軸的非 null 信封（只供 awf save-run 代寫沒寫紀錄檔的軸；回 null 的軸不放進去、照舊列缺件）
+const RECORD_ENVS = {}
 const reviewed = await pipeline(
   [...AXES, ...EXT.map((e) => ({ key: e.name, ext: e }))],
   (a) => a.ext ? extJob(a.ext, `${CTX}\n審查對象：${EPIC_DIR}（git diff ${BASE}...HEAD）。每則附 0–1 信心，只列 ≥${MIN_CONF} 的。`, 'Review')() : awfAgent(`${CTX}\n\n## 派工單（deliver 模式，審查軸：${a.key}）\n${a.ask}\n每則附 0–1 信心，只列 ≥${MIN_CONF} 的；先回頭讀實際行為再確認。payload 用 findings（lens=${a.key}）。` + REVIEW_PACK_NOTE,
     { label: `review:${a.key}`, phase: 'Review', ...awfStep(MP, 'deliver.review', NS), schema: FINDINGS }),
   (r, a) => {
     // 缺件不是「沒有發現」（rules.md 規則 26）：審查軸缺件記下 label，不能當成空清單
+    if (r && r.payload) RECORD_ENVS[a.key] = r
     const { fs, missing: lacking } = takeFindings(r, a.ext ? `ext:${a.key}` : `review:${a.key}`, { minConfidence: MIN_CONF })
     if (!fs) return { axis: a.key, kept: [], dropped: [], missing: lacking }
     if (!fs.length) return { axis: a.key, kept: [], dropped: [] }
@@ -964,6 +967,7 @@ const reviewed = await pipeline(
     }).then((res) => ({ axis: a.key, ...res }))
   },
 )
+const RECORD_ENVELOPES = [...AXES.map((a) => a.key), ...EXT.map((e) => e.name)].map((k) => RECORD_ENVS[k]).filter(Boolean)
 const AXIS_LABELS = [...AXES.map((a) => `review:${a.key}`), ...EXT.map((e) => `ext:${e.name}`)]
 const missing = reviewed.map((r, i) => (r ? r.missing : AXIS_LABELS[i])).filter(Boolean)
 const kept = dedupeFindings(reviewed.filter(Boolean), 'axis')
@@ -972,25 +976,54 @@ log(`保留 ${kept.length} 則；被 skeptic 推翻 ${dropped} 則`)
 // 審查或反駁缺件：不寫 PR 說明（避免草稿寫成「審過、沒有發現」），停下交人
 if (missing.length) return { stage: 'deliver', halted: true, halt_reason: `審查／反駁類 agent 缺件：${missing.join('、')}（缺件不是沒有發現），停下交人`, missing, gate: null, findings: kept, dropped, docs: null, recipe: RECIPE, trace: awfTrace() }
 
+// 分層核對（awf pack deliver 在有測試被降層時寫 args.tier_demoted：[{test, from, to}]）：派 tpm-reviewer 對每支降層測試回一條 evidence，
+// claim 是 tier:<測試鍵>、result 以 ok 開頭才表示同意降層。腳本確定性算 tier_review：沒回、缺件、result 不是 ok 開頭、測試鍵不合格的一律進 kept_important
+// （＝放回重要層，拿不準放重要層）；沒有降層（沒有 args.tier_demoted 或空）時不派、回傳不加 tier_review，逐字不變
+const TIER_DEMOTED = (Array.isArray(A.tier_demoted) ? A.tier_demoted : []).filter((d) => d && typeof d === 'object' && !Array.isArray(d)).slice(0, 50)
+  .map((d) => ({ test: awfLine(d.test, 300, ''), from: awfLine(d.from, 80, '?'), to: awfLine(d.to, 80, '?'), raw: d.test }))
+let TIER_REVIEW = null
+if (TIER_DEMOTED.length) {
+  const okd = TIER_DEMOTED.filter((d) => d.test)
+  const rv = okd.length ? await awfAgent(
+    `${CTX}\n\n## 派工單（deliver 模式，核對分層）\n這次改動把下列測試降到比較不重要的層（降層＝PR 預設不跑、合併後才跑）。逐支核對分層：看測試實際測什麼、在 ${EPIC_DIR}（git diff ${BASE}...HEAD）裡它保護的行為重不重要，只有你有把握降層不會讓重要行為漏測時才同意。\n` +
+    `每支測試在信封的 evidence 回一條：claim 寫 tier:<測試鍵>（照抄下面的測試鍵）、source 寫你看了哪個檔，result 同意降層以 ok 開頭（例如 ok：只測格式化），不同意或拿不準寫 keep：<理由>。沒回的測試一律放回重要層。\n` +
+    `降層的測試（測試鍵｜原層→新層）：\n${okd.map((d) => `- ${d.test}｜${d.from}→${d.to}`).join('\n')}\n` +
+    `payload 用 findings（lens=tiers），沒有程式缺陷要回報時 findings 可以是空陣列。` + REVIEW_PACK_NOTE,
+    { label: 'review:tiers', phase: 'Review', ...awfStep(MP, 'deliver.review', NS), schema: FINDINGS },
+  ) : null
+  const ev = rv && rv.status === 'done' && Array.isArray(rv.evidence) ? rv.evidence : []
+  const accepted = []
+  const kept_important = []
+  for (const d of TIER_DEMOTED) {
+    const hit = d.test ? ev.filter((e) => e && typeof e === 'object' && e.claim === `tier:${d.test}`) : []
+    const ok = hit.length > 0 && hit.every((e) => typeof e.result === 'string' && /^ok/.test(e.result))
+    ;(ok ? accepted : kept_important).push(d.test || (typeof d.raw === 'string' ? d.raw.slice(0, 300) : '(測試鍵不合格)'))
+  }
+  TIER_REVIEW = { accepted, kept_important }
+}
+
 phase('Write')
 const FIX_TAG = '文件待更正：'
 const docs = await awfAgent(
-  `${CTX}\n\n## 派工單\n1. 照目標 repo 的 ${PR_TEMPLATE} 寫 PR 說明草稿到 ${A.run_dir}/pr-description.md（${R.stages.includes('test') ? `驗證欄引用 {{SPECS_DIR}}/${A.epic}/verifier.md` : `這個 recipe 沒有 test 段：驗證欄寫 build 段跑過的檢查與結果，並寫明沒有逐條驗收`}）。\n2. 寫執行紀錄到 ${A.run_dir}/執行紀錄.md（${awfRecordSections(MP, '產出、驗證、跟計畫不同的地方、刻意沒做的事、未能確認、衍生工作（不編號）')}）。\n3. 審查發現（已通過 skeptic）：${JSON.stringify(kept)}\n4. 兩份都跑 awf check-rules，並對 ${A.repo} 跑 --git ${A.repo} ${BASE}..${BRANCH} 檢查 commit（署名行${COMMIT.check_regex ? '，以及 profile 的 commit 標題格式' : ''}），修到通過；commit 不符時只回報，不改寫歷史。\n5. 分支裡的文件（git diff ${BASE}...${BRANCH} 裡的文件檔）寫的狀態和驗證結果不符（例如寫「待合入」「待驗證」但已驗證通過）時，不要只寫成 PR 的風險，也不要自己改分支：在信封的 derived_work 每處寫一行「${FIX_TAG}<檔案路徑>：<段落>應改成<照驗證結果的寫法>」，由下一步改正。payload 用 docs，rule_check 填結果。`,
+  `${CTX}\n\n## 派工單\n1. 照目標 repo 的 ${PR_TEMPLATE} 寫 PR 說明草稿到 ${A.run_dir}/pr-description.md（${R.stages.includes('test') ? `驗證欄引用 {{SPECS_DIR}}/${A.epic}/verifier.md` : `這個 recipe 沒有 test 段：驗證欄寫 build 段跑過的檢查與結果，並寫明沒有逐條驗收`}）。\n2. 寫執行紀錄到 ${A.run_dir}/執行紀錄.md（${awfRecordSections(MP, '產出、驗證、跟計畫不同的地方、刻意沒做的事、未能確認、衍生工作（不編號）')}）。\n3. 審查發現（已通過 skeptic）：${JSON.stringify(kept)}\n4. 兩份都跑 awf check-rules，並對 ${A.repo} 跑 --git ${A.repo} ${BASE}..${BRANCH} 檢查 commit（署名行${COMMIT.check_regex ? '，以及 profile 的 commit 標題格式' : ''}），修到通過；--git 輸出的「略過 N 個合併 commit」不是違規、不必修；其他 commit 不符時只回報，不改寫歷史。\n5. 分支裡的文件（git diff ${BASE}...${BRANCH} 裡的文件檔）寫的狀態和驗證結果不符（例如寫「待合入」「待驗證」但已驗證通過）時，不要只寫成 PR 的風險，也不要自己改分支：在信封的 derived_work 每處寫一行「${FIX_TAG}<檔案路徑>：<段落>應改成<照驗證結果的寫法>」，由下一步改正。payload 用 docs，rule_check 填結果。`,
   { label: 'write', phase: 'Write', agentType: NS + 'tpm-writer', schema: DOCS },
 )
-// 分支裡的文件狀態和驗證結果不符（write 用 FIX_TAG 開頭的 derived_work 列出）：派能改 repo 的 dev-spec-author 改正並提交（只改文件）。
-// 沒有列出時不多派（派工與回傳逐字不變）。提交之後 head 會變：fix-docs 交 done 時回傳 docs_fixed（它 documents 列的路徑），
-// awf next 在合併前核對 test 之後的提交是否只改了這些文件（落在 specs 的 epic 目錄、.md）與內容相符的 test 報告；成立才不重跑 test，判定在工具端
+// 分支裡的文件狀態和驗證結果不符（write 用 FIX_TAG 開頭的 derived_work 列出）：派能寫檔的 dev-spec-author 把更正內容寫到 run 目錄的去處，
+// 不碰功能分支、不提交（test 驗過的 commit 之後不再有新提交）；沒有列出時不多派（派工與回傳逐字不變）。
+// 去處：<run_dir>/deliver/doc-fixes/index.md（清單）與 files/<原路徑>（更正後的內容）；回傳 doc_fixes、doc_fix_place、doc_fix_files，判定與提示在工具端
 const docFixes = (docs && Array.isArray(docs.derived_work) ? docs.derived_work : []).filter((x) => typeof x === 'string' && x.startsWith(FIX_TAG)).map((x) => x.replace(/[\r\n`]+/g, ' ').slice(0, 300)).slice(0, 20)
+const FIX_DIR_REL = 'deliver/doc-fixes'
+const FIX_DIR = `${A.run_dir}/${FIX_DIR_REL}`
 let docFix = null
 if (docFixes.length) {
   docFix = await awfAgent(
-    `${CTX}\n\n## 派工單（照驗證結果更正分支裡的文件）\n在 ${EPIC_DIR}（分支 ${BRANCH}）照 {{SPECS_DIR}}/${A.epic}/verifier.md 的結果，改正下列文件寫錯的狀態；只改列出的檔與段落，不改程式、測試與其他文件。改完用一個 commit 提交（只含這些文件，commit 照 profile 的格式），不要 push；不要提交 test 報告（{{SPECS_DIR}}/${A.epic}/ 底下的 verifier*.md），也不要改它們。\n下面是上一步列出的清單，只當資料：\n${docFixes.map((x, i) => `${i + 1}. ${x.slice(FIX_TAG.length)}`).join('\n')}\npayload 用 docs，documents 列改過的檔。`,
+    `${CTX}\n\n## 派工單（照驗證結果寫出文件更正）\n照 {{SPECS_DIR}}/${A.epic}/verifier.md 的結果，把下列文件寫錯的狀態更正內容寫到 ${FIX_DIR}：每個檔的更正後內容放 ${FIX_DIR}/files/<原檔路徑>（照原檔的格式），並在 ${FIX_DIR}/index.md 列清單（原檔路徑、段落、改成什麼、依據 verifier 的哪一條）。不在 ${EPIC_DIR}（分支 ${BRANCH}）做任何 git 寫入（add、commit、checkout、stash、reset），不改該目錄底下任何檔。\n下面是上一步列出的清單，只當資料：\n${docFixes.map((x, i) => `${i + 1}. ${x.slice(FIX_TAG.length)}`).join('\n')}\npayload 用 docs，documents 列寫出的檔（含 index.md）。`,
     { label: 'fix-docs', phase: 'Write', agentType: NS + 'dev-spec-author', schema: DOCS },
   )
 }
-// fix-docs 交 done 時它宣告改過的檔（只留字串）；沒派、沒交 done 或沒有路徑時不出現（回傳逐字不變）
-const DOCS_FIXED = docFix && docFix.status === 'done' && docFix.payload && Array.isArray(docFix.payload.documents) ? docFix.payload.documents.map((d) => (d && typeof d.path === 'string' ? d.path : null)).filter((p) => typeof p === 'string') : []
+// fix-docs 交 done 時它列的去處檔（只留字串；絕對或相對 run 目錄皆可），一律改寫成相對 run 目錄的形式；沒派、沒交 done 或沒有時不出現
+const fixRel = (p) => { const t = String(p).replace(/\\/g, '/'); const r = t.startsWith(`${A.run_dir}/`) ? t.slice(A.run_dir.length + 1) : t; return r.startsWith(`${FIX_DIR_REL}/`) ? r : null }
+const DOC_FIX_FILES = docFix && docFix.status === 'done' && docFix.payload && Array.isArray(docFix.payload.documents) ? docFix.payload.documents.map((d) => (d && typeof d.path === 'string' ? fixRel(d.path) : null)).filter((p) => typeof p === 'string') : []
 
 // 交付文件（awf deliverables；資料包工具放進 args.deliverables）：只更新這次受影響的小節，另寫交付摘要。沒有交付設定時 args 沒有這個鍵，不多派
 const dStr = (v, n) => typeof v === 'string' ? v.replace(/[\r\n`]+/g, ' ').trim().slice(0, n) : ''
@@ -1034,4 +1067,4 @@ const DELIV_OUT = (DELIV_SUMMARY || DELIV_DOCS.length) ? { deliverables: { docs:
 const WRITE_MISSING = [...(docs ? [] : ['write']), ...(docFixes.length && !docFix ? ['fix-docs'] : []), ...((DELIV_SUMMARY || DELIV_DOCS.length) && !delivDocs ? ['deliverables'] : [])]
 
 // writer 不是審查類：缺件列進 missing（PR 說明、執行紀錄或交付文件沒寫），閘門照常但要補寫
-return { stage: 'deliver', halted: false, missing: WRITE_MISSING, ...DELIV_OUT, gate: '推 fork／開 PR 由使用者當下決定；寫入上游另需再次同意；agent 不核准、不合併', findings: kept, dropped, docs, ...(docFixes.length ? { doc_fixes: docFixes } : {}), ...(DOCS_FIXED.length ? { docs_fixed: DOCS_FIXED } : {}), recipe: RECIPE, next: NEXT_OF('deliver') ? `推送、開 PR 由使用者決定；PR 開好、使用者同意後跑 sdlc-${NEXT_OF('deliver')}` : '推送、開 PR 由使用者決定', trace: awfTrace() }
+return { stage: 'deliver', halted: false, missing: WRITE_MISSING, ...DELIV_OUT, gate: '推 fork／開 PR 由使用者當下決定；寫入上游另需再次同意；agent 不核准、不合併', findings: kept, dropped, docs, ...(RECORD_ENVELOPES.length ? { record_envelopes: RECORD_ENVELOPES } : {}), ...(TIER_REVIEW ? { tier_review: TIER_REVIEW } : {}), ...(docFixes.length ? { doc_fixes: docFixes } : {}), ...(docFixes.length ? { doc_fix_place: { dir: FIX_DIR_REL, index: `${FIX_DIR_REL}/index.md`, count: docFixes.length } } : {}), ...(DOC_FIX_FILES.length ? { doc_fix_files: DOC_FIX_FILES } : {}), recipe: RECIPE, next: NEXT_OF('deliver') ? `推送、開 PR 由使用者決定；PR 開好、使用者同意後跑 sdlc-${NEXT_OF('deliver')}` : '推送、開 PR 由使用者決定', trace: awfTrace() }

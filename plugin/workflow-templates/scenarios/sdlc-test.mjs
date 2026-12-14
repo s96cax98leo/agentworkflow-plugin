@@ -742,4 +742,86 @@ export default [
       return vs.length >= 2 && vs.every(([, v]) => /逐條結果的 id 一律寫規格層的穩定 id/.test(v)) ? [] : [`分片派工單沒有都要求穩定 id：${vs.map(([l]) => l).join(',')}`]
     },
   },
+  // ── ci-tiers（TS-11、TS-18）：args.tiers 有值時只列要跑的層、列出沿用與沒跑的層、要求 FAILED 行與 TIER_SECONDS 行 ──
+  {
+    name: '分層：args.tiers → 派工單只列 tiers.run 的層、列出沿用的層、要求 FAILED 與 TIER_SECONDS 行、說「照工具給的層跑」',
+    args: { tiers: { run: [{ tier: 'unit', command: 'cargo nextest run -E unit' }, { tier: 'docs', command: 'make docs-check' }], reused: [{ tier: 'e2e', hash: 'abc', from_commit: 'def' }], skipped: [{ tier: 'slow', reason: '改動沒碰到它的路徑' }] } },
+    expect: (r) => {
+      const p = r.prompts['verify#1'] || ''
+      return [
+        ...(/照工具給的層跑/.test(p) ? [] : ['要有「照工具給的層跑」']),
+        ...(p.includes('- unit：cargo nextest run -E unit') && p.includes('- docs：make docs-check') ? [] : ['要列 tiers.run 的每一層與指令']),
+        ...(/沿用上一輪.*e2e/.test(p) ? [] : ['要列出沿用（reused）的層 e2e']),
+        ...(p.includes('- e2e：') ? ['沿用的層不該列在要跑的層'] : []),
+        ...(/slow（改動沒碰到它的路徑）/.test(p) ? [] : ['要列沒跑的層與理由']),
+        ...(/FAILED: <完整測試名>/.test(p) && /TIER_SECONDS <層>=<秒>/.test(p) ? [] : ['要求 FAILED 行與 TIER_SECONDS 行']),
+      ]
+    },
+  },
+  {
+    name: '分層：有子計劃分片時每一片的派工單都帶分層文字',
+    args: { sub_plans: SUB_PLANS, tiers: { run: [{ tier: 'unit', command: 'cargo nextest run -E unit' }], reused: [], skipped: [] } },
+    expect: (r) => {
+      const vs = Object.entries(r.prompts).filter(([l]) => l.startsWith('verify:'))
+      return vs.length >= 2 && vs.every(([, v]) => /照工具給的層跑/.test(v) && v.includes('- unit：cargo nextest run -E unit')) ? [] : [`分片派工單沒有都帶分層：${vs.map(([l]) => l).join(',')}`]
+    },
+  },
+  {
+    name: '分層：tiers.run 為空 → 說明沒有要跑的層、不列任何指令',
+    args: { tiers: { run: [], reused: [{ tier: 'unit', hash: 'a', from_commit: 'b' }], skipped: [] } },
+    expect: (r) => { const p = r.prompts['verify#1'] || ''; return /這次沒有要跑的層/.test(p) && !/要跑的層與指令/.test(p) ? [] : ['run 為空要寫沒有要跑的層'] },
+  },
+  {
+    name: '分層：指令含反引號的層不列（不採用不合格的字）',
+    args: { tiers: { run: [{ tier: 'bad', command: 'echo `x`' }, { tier: 'unit', command: 'cargo test' }], reused: [], skipped: [] } },
+    expect: (r) => { const p = r.prompts['verify#1'] || ''; return p.includes('- unit：cargo test') && !p.includes('- bad：') ? [] : ['只列合格的層'] },
+  },
+  {
+    name: '分層：沒有 args.tiers → 派工單沒有分層文字',
+    expect: (r) => Object.entries(r.prompts).filter(([, v]) => /分層：工具已依|TIER_SECONDS|照工具給的層跑/.test(v)).map(([k]) => `${k} 不該出現分層文字`),
+  },
+  {
+    name: '分層：args.tiers 沒有 run 陣列 → 當成沒設定',
+    args: { tiers: { reused: [] } },
+    expect: (r) => Object.entries(r.prompts).filter(([, v]) => /TIER_SECONDS/.test(v)).map(([k]) => `${k} 不該出現分層文字`),
+  },
+  // ── 驗收當證據（W-2）：profile 的 ci.switches.acceptance_as_evidence 嚴格等於 true 才在 verifier 派工單尾端加說明 ──
+  ...(() => {
+    const withCi = (v) => (p) => ({ ci: { ...(p.ci || {}), switches: { ...((p.ci || {}).switches || {}), acceptance_as_evidence: v } } })
+    const has = (p) => /not_merge/.test(p) && /awf ci acceptance add/.test(p)
+    const none = (r) => Object.entries(r.prompts).filter(([, v]) => /not_merge/.test(v)).map(([k]) => `${k} 不該含 not_merge`)
+    return [
+      {
+        name: '驗收當證據：開關開 → 單一 verifier 派工單含 not_merge 與 awf ci acceptance add',
+        profile: withCi(true),
+        expect: (r) => (has(r.prompts['verify#1'] || '') ? [] : ['verify#1 要含 not_merge 與 awf ci acceptance add']),
+      },
+      {
+        name: '驗收當證據：開關開 → 每一片分片派工單都含 not_merge 與 awf ci acceptance add',
+        args: { sub_plans: SUB_PLANS },
+        profile: withCi(true),
+        expect: (r) => {
+          const vs = Object.entries(r.prompts).filter(([l]) => l.startsWith('verify:'))
+          return vs.length >= 2 && vs.every(([, v]) => has(v)) ? [] : [`分片派工單沒有都帶說明：${vs.map(([l]) => l).join(',')}`]
+        },
+      },
+      {
+        name: '驗收當證據：開關開 → 修正輪 fix#1 與補驗 verify-ui 的派工單不含 not_merge',
+        args: { has_ui: true, has_security: false },
+        profile: withCi(true),
+        fakes: {
+          'verify#1': CRIT([crit('A1', 'fail'), crit('U1', 'not_verifiable')]),
+          'verify#2': CRIT([crit('A1', 'pass'), crit('U1', 'not_verifiable')]),
+          'verify-ui': CRIT([crit('U1', 'pass')]),
+        },
+        expect: (r) => [
+          ...(r.labels.includes('fix#1') && r.labels.includes('verify-ui') ? [] : [`要同時派 fix#1 與 verify-ui：${r.labels.join(',')}`]),
+          ...['fix#1', 'verify-ui'].filter((l) => /not_merge/.test(r.prompts[l] || '')).map((l) => `${l} 不該含 not_merge`),
+        ],
+      },
+      { name: '驗收當證據：開關為 false → 派工單不含 not_merge', profile: withCi(false), expect: none },
+      { name: '驗收當證據：開關值不合法（字串 "true"）→ 派工單不含 not_merge', profile: withCi('true'), expect: none },
+      { name: '驗收當證據：沒有 ci → 派工單不含 not_merge', expect: none },
+    ]
+  })(),
 ]

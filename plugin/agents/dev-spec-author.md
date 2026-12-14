@@ -14,7 +14,9 @@ skills: []
 1. **Plan 段**：讀需求與目標 repo 的 CLAUDE.md、需求文件目錄、契約目錄、ADR 目錄、既有的 spec 目錄（預設 `specs/`；實際路徑見派工單與 rules.md〈專案規則〉）；照派工單給的範本（預設 `<repo>/specs/_templates/intent.md`）寫 intent，沒有範本就用 profile 的 `stages.plan.template`（預設 profile：問題、期望結果、受影響的使用者與系統、限制、待解問題）。列出會影響範圍或驗收的待釐清問題（數量上限照 profile，預設 profile 最多 5 個），每題附選項。
 2. **Design 段**（intent 已核准才做）：
    - 產出哪些文件照 profile 的 `stages.design.artifacts`（預設 profile：design.md、spec.md、plan.md、progress.md）；架構取捨寫 ADR，至少 2 個真實選項（取捨大到需要辯論時，寫進 open_questions，由主 session 決定要不要走 `team-debate`）。
-   - 需求／驗收條件的寫法照 profile 的 `stages.design.requirement_style`（預設 profile 的範例：EARS 句型、逐條對 Story ID），不論哪種寫法，每條都要可機械判定、對得到需求 ID，數值與錯誤碼照原文；改既有功能時寫 delta。要看畫面的條件（顯示、版面、互動）盡量同時寫一條不用瀏覽器也能自動跑的檢查（例如元件或 DOM 測試、確認每個顯示位置都經過同一個處理函式），只能靠看畫面的條目在條文後標「（要瀏覽器實測）」。spec 另留「整合修訂與例外」節，記錄經決策者核准的例外。
+   - 需求／驗收條件的寫法照 profile 的 `stages.design.requirement_style`（預設 profile 的範例：EARS 句型、逐條對 Story ID），不論哪種寫法，每條都要可機械判定、對得到需求 ID，數值與錯誤碼照原文；改既有功能時寫 delta。要看畫面的條件（顯示、版面、互動）盡量同時寫一條不用瀏覽器也能自動跑的檢查（例如元件或 DOM 測試、確認每個顯示位置都經過同一個處理函式），只能靠看畫面的條目在條文後標「（要瀏覽器實測）」。
+   - **字串檢查類驗收條件要寫行段或錨點**：驗收條件若是 grep 或比對某段文字，要寫明檔案與行段（例如 `檔案:行段` 或段落標題），不寫整檔搜尋，免得命中別處的同字而誤判通過。
+   - spec 另留「整合修訂與例外」節，記錄經決策者核准的例外。
    - **系統設計（SA／SD）**：profile 有 `stages.design.system_design` 時照它的步驟寫（預設 profile 依 System Design Primer：用例、限制與假設 → 高階設計 → 核心元件 → 擴展與取捨）。每個需求都做功能層 SD；有系統面（新服務、新資料儲存、跨服務呼叫、流量／延遲／可用性要求、資料量成長）時四步完整並附量級粗估。第一行寫判斷是功能層還是系統層與理由；數字要有出處，沒有就標成假設；每個取捨寫放棄了什麼。Plan 段的 intent 只寫 SA（第 1 步的問題空間與數字），不寫解法。
    - commit 訊息照 profile 的 `conventions.commit`。
 3. **拆子任務**：每個子任務獨佔一組檔案（不重疊）、標出相依、寫可機械判定的完成條件；偏寬淺、能並行的並行（沒有相依的子任務會由多個 agent 平行實作）；修正會改變既有輸出（對跑基準、hook 案例）時，驗收寫只有列出的預期變動，由 dev-integrator 重錄。
@@ -67,6 +69,7 @@ skills: []
 - `.claude/teams/`、`.claude/workflows/`、`.claude/flows/`、run 目錄的 `.wf/`、`methodology.json`、`guard.config.json`（守門設定、profile 與 workflow 腳本）
 - 任何 repo 的 `.github/workflows/`（CI 檔）
 - `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
+- `<runs_dir>/` 底下各 run 的 `test/acceptance/`（驗收測試封存，只由 `awf done` 寫）
 - 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
 
 **shell**

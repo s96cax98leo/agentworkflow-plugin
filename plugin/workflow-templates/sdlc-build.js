@@ -537,7 +537,7 @@ async function challengeList(list, o) {
 }
 /*@end*/
 
-const BUILD = /*@schema:build-result*/ {"type":"object","required":["status","summary","artifacts","evidence","confidence","open_questions","derived_work","payload"],"properties":{"status":{"type":"string","enum":["done","blocked","needs_decision"]},"summary":{"type":"string","minLength":1,"maxLength":400},"artifacts":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","required":["claim","source","result"],"properties":{"claim":{"type":"string"},"source":{"type":"string"},"result":{"type":"string","maxLength":300}}}},"confidence":{"type":"number","minimum":0,"maximum":1},"open_questions":{"type":"array","items":{"type":"object","required":["question","blocking","options","recommendation","default_applied"],"properties":{"question":{"type":"string"},"blocking":{"type":"boolean"},"why_blocking":{"type":"string"},"options":{"type":"array","items":{"type":"object","required":["choice","cost"],"properties":{"choice":{"type":"string"},"cost":{"type":"string"}}}},"recommendation":{"type":"string"},"risk":{"type":"string","enum":["low","high"]},"default_applied":{"type":"string"}}}},"derived_work":{"type":"array","items":{"type":"string"}},"payload":{"type":"object","required":["task_id","branch","commits","files_changed","tests"],"properties":{"task_id":{"type":"string"},"branch":{"type":"string"},"worktree":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"files_changed":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"object","required":["command","result"],"properties":{"command":{"type":"string"},"result":{"type":"string","enum":["pass","fail","red_as_expected","not_run"]},"summary":{"type":"string"}}}},"sync":{"type":"object","required":["strategy","conflicts"],"properties":{"strategy":{"type":"string","enum":["none","rebase","merge","transit"]},"behind":{"type":"integer","minimum":0},"published":{"type":"boolean"},"conflicts":{"type":"array","items":{"type":"string"}},"transit_branch":{"type":["string","null"]},"head_branch":{"type":"string"},"head_sha":{"type":"string"},"halted":{"type":"boolean"},"reason":{"type":"string"}}},"conflicts":{"type":"array","items":{"type":"object","required":["file","kind","resolution"],"properties":{"file":{"type":"string"},"kind":{"type":"string","enum":["mechanical","seam","judgement","implicit_compile","implicit_behavior","generated"]},"resolution":{"type":"string"}}}}}}}} /*@end*/
+const BUILD = /*@schema:build-result*/ {"type":"object","required":["status","summary","artifacts","evidence","confidence","open_questions","derived_work","payload"],"properties":{"status":{"type":"string","enum":["done","blocked","needs_decision"]},"summary":{"type":"string","minLength":1,"maxLength":400},"artifacts":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","maxItems":12,"items":{"type":"object","required":["claim","source","result"],"properties":{"claim":{"type":"string"},"source":{"type":"string"},"result":{"type":"string","maxLength":300}}}},"confidence":{"type":"number","minimum":0,"maximum":1},"open_questions":{"type":"array","items":{"type":"object","required":["question","blocking","options","recommendation","default_applied"],"properties":{"question":{"type":"string"},"blocking":{"type":"boolean"},"why_blocking":{"type":"string"},"options":{"type":"array","items":{"type":"object","required":["choice","cost"],"properties":{"choice":{"type":"string"},"cost":{"type":"string"}}}},"recommendation":{"type":"string"},"risk":{"type":"string","enum":["low","high"]},"default_applied":{"type":"string"}}}},"derived_work":{"type":"array","items":{"type":"string"}},"payload":{"type":"object","required":["task_id","branch","commits","files_changed","tests"],"properties":{"unit_check":{"type":["object","array"],"required":["command","exit"],"properties":{"command":{"type":"string"},"exit":{"type":"integer"}},"items":{"type":"object","required":["command","exit"],"properties":{"command":{"type":"string"},"exit":{"type":"integer"}}}},"task_id":{"type":"string"},"branch":{"type":"string"},"worktree":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"files_changed":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"object","required":["command","result"],"properties":{"command":{"type":"string"},"result":{"type":"string","enum":["pass","fail","red_as_expected","not_run"]},"summary":{"type":"string"}}}},"sync":{"type":"object","required":["strategy","conflicts"],"properties":{"strategy":{"type":"string","enum":["none","rebase","merge","transit"]},"behind":{"type":"integer","minimum":0},"published":{"type":"boolean"},"conflicts":{"type":"array","items":{"type":"string"}},"transit_branch":{"type":["string","null"]},"head_branch":{"type":"string"},"head_sha":{"type":"string"},"halted":{"type":"boolean"},"reason":{"type":"string"}}},"conflicts":{"type":"array","items":{"type":"object","required":["file","kind","resolution"],"properties":{"file":{"type":"string"},"kind":{"type":"string","enum":["mechanical","seam","judgement","implicit_compile","implicit_behavior","generated"]},"resolution":{"type":"string"}}}}}}}} /*@end*/
 
 // 開發規範 profile（methodology）：awf init 依使用者選的 profile 與回答的慣例寫 .claude/teams/methodology.json，
 // awf build 內嵌到這裡；不要手改，改 profile 後重跑 awf build。null＝沒有 profile，改用中性指引（依目標 repo 既有慣例）。
@@ -969,6 +969,11 @@ if (!badWave.length) {
     mine.forEach((s) => sat.push(s.id))
   }
 }
+// late 之間的相依：late 依「指向其他 late 的 depends_on」分層（指向 work／early／已整合的相依在前面已合入，視為已滿足），
+// 逐層派工、每層合進整合分支後下一層才從整合分支開。late 之間沒有相依時只有一層，派工與整合和原本相同
+const lateIds = new Set(late.map((s) => s.id))
+const lateR = layerByDeps(late, { known: lateIds, ignoreUnknown: true })
+const lateLayers = lateR.cycle.length ? [] : lateR.layers
 // 依賴不屬於 Build 的子任務（research／check／decision 等）：Build 不做它們，排不進任何一層，明確停下（不是循環）
 const skippedIds = new Set(skipped.map((s) => s.id).filter((id) => !PRIOR.includes(id)))
 const onSkipped = [...tests, ...work].flatMap((s) => (s.depends_on || []).filter((d) => skippedIds.has(d)).map((d) => `${s.id}→${d}(${all.find((x) => x.id === d).kind})`))
@@ -981,6 +986,36 @@ const taskPack = (s) => { const p = TASK_PACKS[s.id]; return (typeof p === 'stri
 const taskBrief = (s) => `子任務 ${s.id}「${s.title}」\n擁有（只能改）：${(s.owns || []).join('、')}\n完成條件：${(s.acceptance || []).join('；')}\nStory：${(s.story_ids || []).join('、') || '見 spec'}${taskConstraints(s)}` +
   (taskPack(s) ? `\n子任務資料包（開工先讀這份；spec 與限制文件只讀它列的行段，不夠再找）：${taskPack(s)}` : '')
 const wtFor = (s) => `${A.repo}/{{WORKTREES_DIR}}/${A.epic}--${s.id}`
+// 分層檢查點（awf pack build 在 profile 開啟分層且有單元層時寫 unit_cmds：{子任務 id: 單元層指令}）：
+// (a) implementer commit 前跑指令、沒全過不 commit；(b) integrator 合併後跑同一組指令並回報 payload.unit_check，腳本核對 exit。
+// 沒有 unit_cmds（沒設定分層）時派工單逐字不變；指令不是單行純文字（含反引號、換行、過長）一律在開工前 halted，不默默關掉檢查點
+const UNIT_RAW = (A.unit_cmds && typeof A.unit_cmds === 'object' && !Array.isArray(A.unit_cmds)) ? A.unit_cmds : {}
+const UNIT_BAD = Object.keys(UNIT_RAW).filter((k) => awfLine(UNIT_RAW[k], 1000, '') === '')
+const UNIT_CMDS = Object.fromEntries(Object.keys(UNIT_RAW).filter((k) => !UNIT_BAD.includes(k)).map((k) => [k, UNIT_RAW[k]]))
+const UNIT_ON = Object.keys(UNIT_RAW).length > 0
+const unitOf = (id) => (Object.prototype.hasOwnProperty.call(UNIT_CMDS, id) ? UNIT_CMDS[id] : '')
+const UNIT_MARK = '\n分層：寫測試時標層級（照 profile 分層設定的標記樣式標在測試上，讓工具能把測試分到對應的層）；拿不準屬於哪一層就標成重要層，不要自己降層。'
+const unitNote = (s) => (unitOf(s.id) ? `\n分層檢查點：commit 前先在你的 worktree 跑單元測試指令 ${unitOf(s.id)}；沒全過不 commit（不要改測試或略過失敗的測試），以 needs_decision 回報失敗的測試名稱與「未 commit」。` : '')
+const unitReport = (batch) => {
+  const cmds = [...new Set(batch.map((r) => unitOf(idOf.get(r))).filter(Boolean))]
+  return cmds.length
+    ? `\n分層檢查點：全部合完後，在 ${EPIC_DIR} 跑下列單元測試指令（每條各跑一次）：\n${cmds.map((c) => `- ${c}`).join('\n')}\n在 payload.unit_check 回報：只有一條指令時是 {command, exit}，多條時是這種物件的陣列（每條指令一筆，command 照抄上面的指令，exit 是實際的結束碼）。有任何一條 exit 不是 0 就回 needs_decision，不要宣稱整合完成。`
+    : ''
+}
+// 整合後核對：每條預期的指令都要有回報、exit 都是 0；缺回報、格式不對、exit 非 0 都算沒通過（回傳不符的理由，空陣列＝通過）
+const unitCheckErrors = (batch, ir) => {
+  const cmds = [...new Set(batch.map((r) => unitOf(idOf.get(r))).filter(Boolean))]
+  if (!cmds.length) return []
+  const uc = ir && ir.payload ? ir.payload.unit_check : undefined
+  const rows = Array.isArray(uc) ? uc : (uc && typeof uc === 'object' ? [uc] : [])
+  const errs = []
+  for (const c of cmds) {
+    const hit = rows.filter((x) => x && typeof x === 'object' && x.command === c)
+    if (!hit.length) errs.push(`缺 unit_check 回報：${c}`)
+    else if (!hit.every((x) => x.exit === 0)) errs.push(`單元測試沒過（exit ${hit.map((x) => x.exit).join('、')}）：${c}`)
+  }
+  return errs
+}
 // 子任務分支的命名：profile 的 conventions.branch.patterns.task（沒寫或不合法用 <prefix><epic>--<task>）；worktree 目錄名不變
 const brFor = (s) => awfBranch(MP, 'task', { prefix: '{{BRANCH_PREFIX}}', epic: A.epic, task: s.id })
 
@@ -990,7 +1025,7 @@ function runTask(s, role, phaseName, extra) {
     for (let attempt = 1; attempt <= MAX_RETRY + 1; attempt++) {
       res = await awfAgent(
         `${CTX}\n\n## 派工單（${phaseName}，第 ${attempt} 次）\n${taskBrief(s)}\n` +
-        `在自己的 worktree 做：git -C "${A.repo}" worktree add {{WORKTREES_DIR}}/${A.epic}--${s.id} -b ${brFor(s)} ${BRANCH}（從整合分支 ${BRANCH} 開；已存在就沿用）。worktree：${wtFor(s)}。\n${extra}\n` +
+        `在自己的 worktree 做：git -C "${A.repo}" worktree add {{WORKTREES_DIR}}/${A.epic}--${s.id} -b ${brFor(s)} ${BRANCH}（從整合分支 ${BRANCH} 開；已存在就沿用）。worktree：${wtFor(s)}。\n${extra}${UNIT_ON ? UNIT_MARK : ''}${role === NS + 'dev-implementer' ? unitNote(s) : ''}\n` +
         (attempt > 1 ? AFFECTED_ONLY : '') +
         (attempt > 1 && res ? `上一次的結果（請修正）：${JSON.stringify({ status: res.status, summary: res.summary, open_questions: res.open_questions })}\n` : '') +
         `${RUN_BRIEF}\npayload 用 build-result（task_id=${s.id}、branch=${brFor(s)}、worktree=${wtFor(s)}）。`,
@@ -1021,12 +1056,26 @@ async function limitedParallel(fns, k) {
 }
 function layerParallel(fns) { return MAX_PAR > 0 && fns.length > MAX_PAR ? limitedParallel(fns, MAX_PAR) : parallel(fns) }
 
+// 合併 commit 的 -m 寫法：profile 的 conventions.commit.check_regex 是字串、能編成 RegExp、而且每個分支的候選標題都符合時才給；
+// 其餘（沒設、編不成、任一候選不符）回空字串，派工單與沒有這段時逐字相同。只給標題，不給署名行（署名照 rules.md 規則 18）
+function mergeMsgRule(batch) {
+  try {
+    const rx = (((MP || {}).conventions || {}).commit || {}).check_regex
+    if (typeof rx !== 'string' || !rx) return ''
+    const re = new RegExp(rx)
+    const titles = batch.map((r) => `build(${A.epic}): merge ${r.payload.branch} into ${BRANCH}`)
+    if (!titles.length || titles.some((t) => /[\u0000-\u001f\u007f']/.test(t) || !re.test(t))) return ''
+    const cmd = awfIntegrate(MP)
+    return `合併用 git ${cmd} -m '<標題>'，各分支的標題：\n` + batch.map((r, i) => `- ${r.payload.branch}：${titles[i]}`).join('\n') + '\n'
+  } catch (e) { return '' }
+}
+
 async function integrate(batch, label, base) {
   const reds = pendingReds(batch)
   return awfAgent(
     `${CTX}\n\n## 派工單（整合：${label}）\n依序把這些分支 git ${awfIntegrate(MP)} 進 ${BRANCH}（在 ${EPIC_DIR} 操作，先確認目前分支是 ${BRANCH}）：\n` +
     batch.map((r) => `- ${r.payload.branch}（${r.payload.task_id}）`).join('\n') +
-    `\n${awfOpenspecTickRule(awfOpenspec(A.openspec), EPIC_DIR, batch.map((r) => r.payload.task_id))}${awfIntegrateConflicts(MP)}。合完跑 rules.md 專案規則的 verify 指令（基準 ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}；沒有就用該 repo 的對等指令）。每合一個分支只做編譯與受影響的測試，全部合完才跑一次完整驗證（受影響＝改動檔所屬 crate／套件的單元與整合測試；判不出時跑全部）；全綠後移除這些子任務的 worktree 與分支。\n${A.derived_pending === true ? '內嵌（awf build）與 tests/parity 基準因範本或 schema 的改動而紅燈是預期的，之後會由重錄基準的步驟處理：這兩類紅燈不算整合失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項），其他的紅照常回報。\n' : ''}${reds.length ? `下列檢查預期要等後面的子任務才會綠，現在紅了不算失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項）；其他的紅照常回報：\n${reds.join('\n')}\n` : ''}${base && base.length ? `另外，整合分支開工前已經紅的測試（基線）：${base.join('、')}；它們現在還紅不算整合失敗，其他的紅照常回報。\n` : ''}${RUN_BRIEF}\npayload 用 build-result（task_id=${label}、branch=${BRANCH}）。`,
+    `\n${mergeMsgRule(batch)}${awfOpenspecTickRule(awfOpenspec(A.openspec), EPIC_DIR, batch.map((r) => r.payload.task_id))}${awfIntegrateConflicts(MP)}。合完跑 rules.md 專案規則的 verify 指令（基準 ${A.base || '{{BASE_REMOTE}}/{{BASE_BRANCH}}'}；沒有就用該 repo 的對等指令）。每合一個分支只做編譯與受影響的測試，全部合完才跑一次完整驗證（受影響＝改動檔所屬 crate／套件的單元與整合測試；判不出時跑全部）；全綠後移除這些子任務的 worktree 與分支。\n${A.derived_pending === true ? '內嵌（awf build）與 tests/parity 基準因範本或 schema 的改動而紅燈是預期的，之後會由重錄基準的步驟處理：這兩類紅燈不算整合失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項），其他的紅照常回報。\n' : ''}${reds.length ? `下列檢查預期要等後面的子任務才會綠，現在紅了不算失敗、不要為它回 needs_decision（在執行紀錄列出實際紅了哪幾項）；其他的紅照常回報：\n${reds.join('\n')}\n` : ''}${base && base.length ? `另外，整合分支開工前已經紅的測試（基線）：${base.join('、')}；它們現在還紅不算整合失敗，其他的紅照常回報。\n` : ''}${UNIT_ON ? unitReport(batch) + '\n' : ''}${RUN_BRIEF}\npayload 用 build-result（task_id=${label}、branch=${BRANCH}）。`,
     { label: `integrate:${label}`, phase: 'Integrate', agentType: NS + 'dev-integrator', schema: BUILD },
   )
 }
@@ -1063,14 +1112,17 @@ const badKinds = [...tests, ...work].filter((s) => !R.build_kinds.includes(s.kin
 if (badKinds.length) return preHalt(`子任務種類超出 recipe ${R.name} 允許的 build_kinds（${R.build_kinds.join('、') || '無'}）：${badKinds.map((s) => `${s.id}(${s.kind})`).join('、')}`, `改用涵蓋這些種類的 recipe（awf save-run escalate）或修正子任務後重跑 sdlc-build`, { bad_kinds: badKinds.map((s) => s.id) })
 // 拆工和 spec 對不上（awf pack 定位不到子任務的 spec_refs）：照做會做錯，停下交人
 const REF_ERRS = Array.isArray(A.spec_ref_errors) ? A.spec_ref_errors.filter((e) => typeof e === 'string' && e) : (A.spec_ref_errors ? [String(A.spec_ref_errors)] : [])
+if (UNIT_BAD.length) return preHalt(`unit_cmds 的指令不是單行純文字：${UNIT_BAD.join('、')}`, '重跑 awf pack build 產生 unit_cmds（指令不能含換行、反引號，長度 1–1000）後再跑 sdlc-build', { unit_cmds_bad: UNIT_BAD })
 if (REF_ERRS.length) return preHalt(`子任務的 spec_refs 對不到 spec：${REF_ERRS.slice(0, 8).join('；')}`, `修正子任務的 spec_refs 或 spec 的小節標題（回 ${HAS_DESIGN ? 'sdlc-design' : 'sdlc-plan'} 或交人），重跑 awf pack build 後再跑 sdlc-build`, { spec_ref_errors: REF_ERRS })
 if (badWave.length) return preHalt(`子任務依賴比自己晚的波次：${badWave.join('、')}`, `修正子任務的 wave 或 depends_on（回 ${HAS_DESIGN ? 'sdlc-design' : 'sdlc-plan'} 或交人）後重跑 sdlc-build`, { bad_waves: badWave })
 if (unknown.length) return preHalt(`子任務相依指向不存在的子任務：${unknown.join('、')}`, '確認 subtasks 是否完整；續跑時已合進整合分支的子任務要用 args.integrated 列出', { unknown })
 if (onSkipped.length) return preHalt(`依賴不屬於 Build 的子任務：${onSkipped.join('、')}`, '這些子任務（research／check／decision 等）不在 Build 裡做：先在對應流程完成並確認結果，再把它們列進 args.integrated（視為已滿足）後重跑 sdlc-build，或修正 depends_on', { skipped_deps: onSkipped })
+if (lateR.cycle.length) return preHalt(`後補測試子任務之間的相依有循環：${lateR.cycle.join('、')}`, `修正 subtasks 的 depends_on（回 ${HAS_DESIGN ? 'sdlc-design' : 'sdlc-plan'} 或交人）後重跑 sdlc-build`, { cycle: lateR.cycle })
 if (cycle.length) return preHalt(`子任務相依有循環：${cycle.join('、')}`, `修正 subtasks 的 depends_on（回 ${HAS_DESIGN ? 'sdlc-design' : 'sdlc-plan'} 或交人）後重跑 sdlc-build`, { cycle })
 if (WAVES.length > 1) log(`分 ${WAVES.length} 波：${WAVES.map((w) => `第 ${w} 波 ${work.filter((s) => waveOf(s) === w).map((s) => s.id).join('+')}`).join(' → ')}${WAVE_PAUSE ? '（每波做完停下交人）' : ''}`)
 log(`${TEST_FIRST ? 'Red（測試先行）' : 'Tests（實作後補驗證測試）'} ${tests.length} 個；實作分 ${layers.length} 層：${layers.map((l) => l.map((s) => s.id).join('+')).join(' → ')}`)
 
+if (lateLayers.length > 1) log(`後補測試依彼此的相依分 ${lateLayers.length} 層：${lateLayers.map((l) => l.map((s) => s.id).join('+')).join(' → ')}`)
 if (early.length) log(`先行測試（被實作依賴，排在依賴它的子任務之前）：${early.map((s) => s.id).join('、')}`)
 const earlyRes = []
 
@@ -1115,21 +1167,34 @@ function settle(subs, res, where) {
 async function integrateOrHalt(ok, label, base) {
   const ir = await integrate(ok, label, base)
   results.integrations.push(ir)
+  if (ir && ir.status === 'done' && UNIT_ON) {
+    const ue = unitCheckErrors(ok, ir)
+    if (ue.length) {
+      results.failures.push({ where: `integrate:${label}`, task_id: label, result: 'unit_check_failed', summary: ue.join('；') })
+      return { ...halt(`整合 ${label} 後的單元測試檢查點沒過：${ue.join('；')}；不算整合完成，停下交人`), unit_check_failed: ue }
+    }
+  }
   if (ir && ir.status === 'done') { ok.forEach((r) => integrated.add(idOf.get(r))); return null }
   results.failures.push({ where: `integrate:${label}`, task_id: label, result: ir ? ir.status : 'no_result', summary: ir ? ir.summary : 'integrator 沒有回傳結果' })
   return halt(`整合 ${label} 沒完成（${ir ? ir.status : '沒有回傳'}），停下交人`)
 }
 
-// 只跑 late（early 已在分層裡做完）；early 的結果排在前面
+// 只跑 late（early 已在分層裡做完）；early 的結果排在前面。late 依彼此的相依分層（lateLayers），每層做完合進整合分支才做下一層；
+// 整合的 label 第 1 層用 label，之後是 label2、label3…。results.tests 是 early 結果加目前為止全部 late 結果
 async function runTests(phaseName, extra, label) {
-  const res = await parallel(late.map((s) => () => runTask(s, NS + 'dev-acceptance-tester', phaseName, extra)))
-  results.tests = [...earlyRes, ...res]
-  const ok = settle(late, res, phaseName)
-  if (ok.length) {
-    const h = await integrateOrHalt(ok, label)
-    if (h) return h
+  const lateRes = []
+  for (let i = 0; i < lateLayers.length; i++) {
+    const lay = lateLayers[i]
+    const res = await parallel(lay.map((s) => () => runTask(s, NS + 'dev-acceptance-tester', phaseName, extra)))
+    lateRes.push(...res)
+    results.tests = [...earlyRes, ...lateRes]
+    const ok = settle(lay, res, phaseName)
+    if (ok.length) {
+      const h = await integrateOrHalt(ok, i === 0 ? label : `${label}${i + 1}`)
+      if (h) return h
+    }
+    if (ok.length < lay.length) return halt(`${phaseName} 有 ${lay.length - ok.length} 個子任務沒完成，停下交人`)
   }
-  if (ok.length < late.length) return halt(`${phaseName} 有 ${late.length - ok.length} 個子任務沒完成，停下交人`)
   return null
 }
 

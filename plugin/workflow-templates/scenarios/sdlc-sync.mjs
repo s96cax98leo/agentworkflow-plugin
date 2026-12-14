@@ -114,6 +114,20 @@ export default [
     fakes: { plan: SYNC_PLAN({ strategy: 'merge', behind: 2, published: true, conflicts: [] }), 'apply:merge': ON_BRANCH({ strategy: 'merge', conflicts: [], head_sha: 'a'.repeat(40) }) },
     expect: (r) => (/apply [^\n]*--methodology/.test(r.prompts['apply:merge'] || '') ? ['merge 不該帶 --methodology'] : []),
   },
+  {
+    // 分支含合併 commit：plan 的 merge_commits 與 warnings 要抄進 payload.sync（派工單欄位清單含這兩個鍵），工具回傳的 plan 原樣保留，不影響 strategy 判斷
+    name: 'plan 回報合併 commit 數與提醒：欄位原樣保留、派工單欄位清單含這兩個鍵',
+    fakes: { plan: SYNC_PLAN({ strategy: 'merge', behind: 2, published: false, conflicts: [], merge_commits: 2, warnings: ['分支含 2 個合併 commit，改走 merge'] }), 'apply:merge': ON_BRANCH({ strategy: 'merge', conflicts: [], head_sha: 'a'.repeat(40) }) },
+    expect: (r) => {
+      const p = r.prompts.plan || ''
+      return [
+        ...(r.out && !r.out.halted && r.out.strategy === 'merge' ? [] : [`含合併 commit 的 auto 仍應依 plan 走 merge：${JSON.stringify(r.out && { halted: r.out.halted, strategy: r.out.strategy })}`]),
+        ...(r.out && r.out.plan && r.out.plan.merge_commits === 2 ? [] : [`plan 的 merge_commits 要原樣保留：${JSON.stringify(r.out && r.out.plan)}`]),
+        ...(r.out && r.out.plan && Array.isArray(r.out.plan.warnings) && r.out.plan.warnings[0] === '分支含 2 個合併 commit，改走 merge' ? [] : ['plan 的 warnings 要原樣保留']),
+        ...(/merge_commits/.test(p) && /warnings/.test(p) ? [] : [`plan 派工單的欄位清單要含 merge_commits 與 warnings：${p.slice(0, 300)}`]),
+      ]
+    },
+  },
   ...kgScenarios(),
   ...decisionScenarios(),
 ]

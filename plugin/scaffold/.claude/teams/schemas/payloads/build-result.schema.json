@@ -4,6 +4,7 @@
   "type": "object",
   "required": ["task_id", "branch", "commits", "files_changed", "tests"],
   "properties": {
+    "unit_check": {"type": ["object", "array"], "required": ["command", "exit"], "properties": {"command": {"type": "string"}, "exit": {"type": "integer"}}, "items": {"type": "object", "required": ["command", "exit"], "properties": {"command": {"type": "string"}, "exit": {"type": "integer"}}}, "description": "分層檢查點：integrator 合併後跑單元測試指令的結果；一條指令時是 {command, exit}，多條時是陣列"},
     "task_id": {"type": "string"},
     "branch": {"type": "string"},
     "worktree": {"type": "string"},

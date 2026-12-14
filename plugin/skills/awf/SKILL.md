@@ -33,6 +33,7 @@ argument-hint: <想做的事，或子指令名>
 | 收尾清單（merge 之後的 closeout）與衍生工作帳本 | `awf save-run closeout-status`、`closeout-run`、`closeout-done`、`ledger-list`、`ledger-set`、`ledger-dup`、`ledger-collect` | 完成紀錄、帳本（`<runs_dir>/derived-ledger.jsonl`） | `closeout-status`、`ledger-list`、`ledger-collect` 你；`closeout-run` 有 check 的你、沒有 check 的 **人**（`--by`）；`closeout-done`、`ledger-set`、`ledger-dup` **人**（`--by` 填使用者本人，不能是 policy／autopilot） |
 | halted 的段由人收尾（不重跑） | `awf save-run complete-halted` | run.json | **人**（`--by` 填使用者本人，不能是 policy／autopilot） |
 | 登記測試修改例外（已合併測試的斷言要改時） | `awf exception add`；`awf exception list` 只讀 | 例外帳本（專案層） | `add` **人**（`--by` 填使用者本人）；`list` 你 |
+| 隔離不穩的測試（開了 `ci.switches.quarantine` 時；隔離中失敗不擋、要有負責人與到期日） | `awf quarantine add`／`release`；`awf quarantine list` 只讀 | 隔離區帳本（專案層） | `add`、`release` **人**（`--by` 填使用者本人）；`list` 你 |
 | 備資料包 | `awf pack` | 資料包 | 你（`awf next` 會自己跑） |
 | 推分支、開 PR | `awf publish` | 遠端 | **人**（每次都要） |
 | 這個 PR 能不能合併 | `awf merge-gate` | merge-audit | 你跑、結果照實；合併本身 **人** 或合併 agent |
@@ -58,6 +59,7 @@ argument-hint: <想做的事，或子指令名>
 | 設計系統的色碼與 tokens | `awf tokens check`／`verify` | — | 你 |
 | 去客戶化掃描 | `awf scrub` | — | 你 |
 | 產生專案的 CI 檔 | `awf ci render`、`awf ci check` | `--write` 寫 CI 檔 | 寫入 **人** |
+| 延後層失敗歸因、驗收測試封存查詢 | `awf ci attribute`、`awf ci acceptance list`／`verify` | `awf ci acceptance add` 寫帳本 | 你；`add` 只有人能記 |
 | 套用、升級、改設定 | `awf init` | 專案設定 | **人**（用 `/agent-workflow:init-workflow`、`settings`、`settings-missing`） |
 | hook 入口 | `awf hook` | — | 不手動跑 |
 | 各工具的自我檢查 | `awf <子指令> --selftest`（狀態機是 `awf state --selftest`） | 暫存目錄 | 你 |

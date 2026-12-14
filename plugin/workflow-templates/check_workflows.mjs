@@ -37,6 +37,30 @@ const embedded = (src) => { const m = src.match(METH_RE); try { return m ? JSON.
 // 情境可以覆寫內嵌的 profile（例如加 extensions），測擴充 agent 的分支；profile 給函式時拿到內嵌的 profile、回傳要覆寫的鍵（只改深層的一個值時用）
 const withProfile = (src, patch) => patch ? src.replace(METH_RE, () => `/*@methodology*/ ${JSON.stringify({ ...(embedded(src) || {}), ...(typeof patch === 'function' ? patch(embedded(src) || {}) : patch) })} /*@end*/`) : src
 
+// sdlc-build 的情境不能寫死 stages.build.test_first：smoke_init 用整份乾跑經過的 phases 檢查開關（Red／Tests），
+// 寫死會讓另一種順序混進去。要讀值用 scenarios/sdlc-build.mjs 的 readTestFirst。唯一例外是 BG-6，且要在情境上寫 allowHardcodedTestFirst: true。
+// 判定：用 test_first 為 true、false 的兩份探針 profile 各套一次情境的 profile，結果的值和探針不同就是寫死（不依賴內嵌值剛好是哪個）。
+// 探針必須在 withProfile 的正式呼叫之前跑，readTestFirst 的 seen 才會停在正式呼叫的值。
+const hardcodedTestFirst = (sc, src) => {
+  if (!sc.profile) return false
+  const base = embedded(src) || {}
+  for (const v of [true, false]) {
+    const probe = { ...base, stages: { ...(base.stages || {}), build: { ...((base.stages || {}).build || {}), test_first: v } } }
+    let got
+    try { const patch = typeof sc.profile === 'function' ? sc.profile(probe) : sc.profile; got = (((patch || {}).stages || {}).build || {}).test_first } catch { continue }
+    if (got !== undefined && got !== v) return true
+  }
+  return false
+}
+const checkTestFirst = (sc, src) => {
+  const hard = hardcodedTestFirst(sc, src)
+  const isBg6 = /^BG-6[\s：:]/.test(sc.name || '')
+  if (hard && !(sc.allowHardcodedTestFirst === true && isBg6)) return ['sdlc-build 的情境不能寫死 stages.build.test_first：改用 readTestFirst 讀內嵌 profile（只有 BG-6 可以用 allowHardcodedTestFirst: true 宣告例外）']
+  if (sc.allowHardcodedTestFirst !== undefined && !isBg6) return ['allowHardcodedTestFirst 只限 BG-6 使用']
+  if (sc.allowHardcodedTestFirst === true && isBg6 && !hard) return ['BG-6 沒有寫死 test_first，不該帶 allowHardcodedTestFirst']
+  return []
+}
+
 const SAMPLE_ARGS = {
   repo: '/tmp/repo', epic: 'demo-999-sample', requirement: '範例需求', base: 'origin/main', run_dir: '/tmp/run',
   subtasks: [
@@ -217,12 +241,14 @@ for (const f of readdirSync(wfDir).filter((x) => x.endsWith('.js')).sort()) {
   const visited = []
   const scenarios = [{ name: '', args: {}, fakes: {} }, ...(SCENARIOS[f] || [])]
   for (const sc of scenarios) {
+    const tfErrs = f === 'sdlc-build.js' ? checkTestFirst(sc, src) : []
     const r = await dryRun(withProfile(src, sc.profile), titles, { ...SAMPLE_ARGS, ...sc.args }, sc.fakes || {}, sc.virtualAgents)
     // 情境可以宣告「這組參數應該被拒絕執行」（throws：比對錯誤訊息的正規式）：有丟出相符的錯誤才算過
     if (sc.throws) {
       const hit = r.errs.filter((e) => e.startsWith('乾跑失敗：') && sc.throws.test(e))
       r.errs = hit.length ? r.errs.filter((e) => !hit.includes(e)) : [...r.errs, `應該拒絕執行（${sc.throws}），實際沒有`]
     }
+    r.errs.push(...tfErrs.map((e) => `readTestFirst：${e}`))
     agents += r.agents
     r.visited.forEach((t) => { if (!visited.includes(t)) visited.push(t) })
     errs.push(...r.errs.map((e) => (sc.name ? `[情境：${sc.name}] ${e}` : e)))

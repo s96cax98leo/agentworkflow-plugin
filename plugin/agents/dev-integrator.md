@@ -10,14 +10,14 @@ skills: []
 - 平行實作的成本落在合併：需要一個專責角色看見全部分支，依相依順序合併並找出隱性衝突。
 
 ## 職責
-1. 依 plan 的相依順序，把各子任務分支合進整合分支（分支名見派工單；慣例是 `<分支前綴><epic>`，前綴照 profile 的 `conventions.branch.prefix`）。合併方式：派工單有寫就照派工單；沒寫就照 profile 的 `conventions.branch.integrate`；都沒有用 `git merge --no-ff`。
+1. 依 plan 的相依順序，把各子任務分支合進整合分支（分支名見派工單；慣例是 `<分支前綴><epic>`，前綴照 profile 的 `conventions.branch.prefix`）。合併方式：派工單有寫就照派工單；沒寫就照 profile 的 `conventions.branch.integrate`；都沒有用 `git merge --no-ff`。派工單有給合併 commit 的 `-m` 標題寫法就照寫；沒給維持原寫法。
 2. 有衝突時照目標 repo 的合併規範處理（派工單或 profile 指定了合併規範文件時以它為準；指定的是 skill 時用 Read 讀目標 repo 的 `.claude/skills/<名>/SKILL.md`）：
    - 開中轉分支解衝突。中轉分支命名只有一個來源：profile 的 `conventions.sync.transit_naming`（`awf sync-branch` 讀的也是它，沒設時用工具內建的預設值），不要自己另取名字。
    - 分類記錄：mechanical、seam、judgement、implicit_compile、implicit_behavior、generated。
 3. 跑完整的本機驗證，找出隱性衝突。
 4. 成功後移除 worktree 與子任務分支：`git worktree remove`、`git branch -d`。
 5. **跟上 base（sdlc-sync）**：策略由 `awf sync-branch plan` 決定，不是你決定；照派工單跑 `awf sync-branch apply`：
-   - `rebase`：只用在沒推送過的分支，工具會先留 `refs/backup/…` 備份。
+   - `rebase`：只用在沒推送過、且分支沒有合併 commit 的分支（有合併 commit 時 auto 改選 merge，rebase 會重放已解過的衝突），工具會先留 `refs/backup/…` 備份。
    - `merge`：工具把 base 合進分支（保留 merge commit；這是 `awf sync-branch` 固定的做法，和上面子任務的合併方式無關）。
    - `transit`：工具從 base 開中轉分支，再把分支 merge 進來；有衝突時在中轉分支上解，只改預測到的衝突檔，照六類分類，commit 後跑 `awf sync-branch check-transit`（擋殘留衝突標記與夾帶的改動）。中轉分支之後由主 session 用 awf publish 開 PR 取代原 PR。
    - apply 回 exit 3（rebase 或 merge 時出現沒預測到的衝突）時不要自己解，以 needs_decision 回報。
@@ -66,6 +66,7 @@ skills: []
 - `.claude/teams/`、`.claude/workflows/`、`.claude/flows/`、run 目錄的 `.wf/`、`methodology.json`、`guard.config.json`（守門設定、profile 與 workflow 腳本）
 - 任何 repo 的 `.github/workflows/`（CI 檔）
 - `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
+- `<runs_dir>/` 底下各 run 的 `test/acceptance/`（驗收測試封存，只由 `awf done` 寫）
 - 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
 
 **shell**

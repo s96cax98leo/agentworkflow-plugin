@@ -4,6 +4,7 @@
   "type": "object",
   "required": ["commit", "scope_covered", "scope_skipped", "criteria"],
   "properties": {
+    "not_merge": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "驗收測試只當證據時，verifier 宣稱不該進整合分支的測試檔（相對路徑；不可為絕對路徑、磁碟代號形式或含 ..）。宣稱不代表生效，判定看封存 manifest 與帳本"},
     "commit": {"type": "string", "description": "驗證當下的 HEAD；非 git 產出寫 n/a"},
     "scope_covered": {"type": "string"},
     "scope_skipped": {"type": "string", "description": "沒驗的與原因；沒有寫 none"},

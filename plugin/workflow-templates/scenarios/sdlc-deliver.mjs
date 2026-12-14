@@ -41,13 +41,24 @@ export default [
     expect: (r) => (r.out && r.out.halted && /verify:spec/.test(r.out.halt_reason || '') ? [] : ['反駁缺件要 halted 並寫出 label']),
   },
   {
-    name: '文件待更正：write 列出後派 dev-spec-author 改正，回傳 doc_fixes',
+    name: '文件待更正：write 列出後派 dev-spec-author 寫到 run 目錄去處，不提交，回傳 doc_fixes',
     fakes: { write: ENV({ documents: [{ path: 'pr-description.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：docs/fix/修正說明.md：狀態「待合入」應改成「已驗證」', '其他衍生工作'] }) },
     expect: (r) => {
       const errs = []
+      const p = r.prompts['fix-docs'] || ''
       if (!r.labels.includes('fix-docs')) errs.push('有文件待更正時要派 fix-docs')
-      if (!/修正說明\.md/.test(r.prompts['fix-docs'] || '') || /其他衍生工作/.test(r.prompts['fix-docs'] || '')) errs.push(`fix-docs 派工單只帶待更正的項目：${(r.prompts['fix-docs'] || '').slice(0, 300)}`)
-      if (!((r.out || {}).doc_fixes || []).length) errs.push('回傳要有 doc_fixes')
+      if (!/修正說明\.md/.test(p) || /其他衍生工作/.test(p)) errs.push(`fix-docs 派工單只帶待更正的項目：${p.slice(0, 300)}`)
+      for (const bad of ['用一個 commit 提交', 'commit 照 profile 的格式']) if (p.includes(bad)) errs.push(`fix-docs 派工單不該含「${bad}」`)
+      if (!/不在 \S+（分支 \S+）做任何 git 寫入（add、commit、checkout、stash、reset），不改該目錄底下任何檔/.test(p)) errs.push('fix-docs 派工單要有固定的不寫 git 句子')
+      for (const need of ['/tmp/run/deliver/doc-fixes', '/files/', 'index.md']) if (!p.includes(need)) errs.push(`fix-docs 派工單要含 ${need}`)
+      const bad = r.labels.filter((l) => /integrate|commit|worktree|branch/.test(l))
+      if (bad.length) errs.push(`不該有會寫功能分支的派工：${bad.join('、')}`)
+      if (r.labels.filter((l) => l === 'fix-docs').length !== 1) errs.push('fix-docs 只派一張')
+      const o = r.out || {}
+      if (!(o.doc_fixes || []).length) errs.push('回傳要有 doc_fixes')
+      const pl = o.doc_fix_place || {}
+      if (pl.dir !== 'deliver/doc-fixes' || pl.index !== 'deliver/doc-fixes/index.md' || pl.count !== (o.doc_fixes || []).length) errs.push(`doc_fix_place 不對：${JSON.stringify(pl)}`)
+      if ('docs_fixed' in o) errs.push('回傳不該有 docs_fixed')
       return errs
     },
   },
@@ -56,28 +67,49 @@ export default [
     fakes: { write: ENV({ documents: [{ path: 'p.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：docs/a.md：x'] }), 'fix-docs': () => null },
     expect: (r) => ((r.out || {}).missing || []).includes('fix-docs') ? [] : ['fix-docs 缺件要列進 missing'],
   },
-  {
-    // 第 12 點：fix-docs 交 done 時回傳 docs_fixed（它 documents 列的路徑，只留字串），awf next 依它判斷 test 之後是否只改了文件
-    name: 'fix-docs 回傳宣告：交 done 時回傳 docs_fixed',
+  ...[['絕對', '/tmp/run/deliver/doc-fixes/files/notes/progress.md'], ['相對', 'deliver/doc-fixes/files/notes/progress.md']].map(([kind, path]) => ({
+    // fix-docs 交 done：doc_fix_files 只留去處目錄底下的檔，一律回相對 run 目錄的形式；不再回傳 docs_fixed
+    name: `fix-docs 回傳宣告：交 done 時回傳 doc_fix_files（documents 為${kind}路徑）`,
     fakes: {
       write: ENV({ documents: [{ path: 'pr-description.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：notes/progress.md：狀態應改成「已驗證」'] }),
-      'fix-docs': ENV({ documents: [{ path: 'notes/progress.md', kind: 'progress', audience: 'internal' }] }),
+      'fix-docs': ENV({ documents: [{ path, kind: 'progress', audience: 'internal' }, { path: 'elsewhere/x.md', kind: 'progress', audience: 'internal' }] }),
     },
-    expect: (r) => (JSON.stringify((r.out || {}).docs_fixed) === JSON.stringify(['notes/progress.md']) ? [] : [`回傳要有 docs_fixed：${JSON.stringify((r.out || {}).docs_fixed)}`]),
-  },
+    expect: (r) => [
+      ...(JSON.stringify((r.out || {}).doc_fix_files) === JSON.stringify(['deliver/doc-fixes/files/notes/progress.md']) ? [] : [`doc_fix_files 要是相對形式：${JSON.stringify((r.out || {}).doc_fix_files)}`]),
+      ...('docs_fixed' in (r.out || {}) ? ['回傳不該有 docs_fixed'] : []),
+    ],
+  })),
   {
-    name: 'fix-docs 沒交 done：回傳沒有 docs_fixed',
+    name: 'fix-docs 沒交 done：回傳沒有 docs_fixed、doc_fix_files',
     fakes: {
       write: ENV({ documents: [{ path: 'p.md', kind: 'pr_description', audience: 'internal' }] }, { derived_work: ['文件待更正：notes/progress.md：x'] }),
-      'fix-docs': ENV({ documents: [{ path: 'notes/progress.md', kind: 'progress', audience: 'internal' }] }, { status: 'blocked' }),
+      'fix-docs': ENV({ documents: [{ path: 'deliver/doc-fixes/files/notes/progress.md', kind: 'progress', audience: 'internal' }] }, { status: 'blocked' }),
     },
-    expect: (r) => ('docs_fixed' in (r.out || {}) ? ['fix-docs 沒交 done 不該有 docs_fixed'] : []),
+    expect: (r) => [...('docs_fixed' in (r.out || {}) ? ['fix-docs 沒交 done 不該有 docs_fixed'] : []), ...('doc_fix_files' in (r.out || {}) ? ['fix-docs 沒交 done 不該有 doc_fix_files'] : [])],
   },
   {
     name: '沒有文件待更正：不派 fix-docs',
     expect: (r) => [
       ...(r.labels.includes('fix-docs') ? ['沒有待更正的文件不該派 fix-docs'] : []),
-      ...('docs_fixed' in (r.out || {}) ? ['沒有 fix-docs 時回傳不該有 docs_fixed'] : []),
+      ...['doc_fixes', 'doc_fix_place', 'doc_fix_files', 'docs_fixed'].filter((k) => k in (r.out || {})).map((k) => `沒有待更正時回傳不該有 ${k}`),
+    ],
+  },
+  {
+    name: '審查紀錄代寫：回傳帶 record_envelopes（各軸非 null 信封）',
+    expect: (r) => {
+      const re = (r.out && r.out.record_envelopes) || []
+      return [
+        ...(Array.isArray(re) && re.length > 0 && re.every((e) => e && e.status && e.payload) ? [] : [`回傳要帶各審查軸的信封 record_envelopes：${JSON.stringify(re).slice(0, 120)}`]),
+        ...('record_envelopes' in (r.out || {}) && r.out.halted ? ['halted 時不帶 record_envelopes'] : []),
+      ]
+    },
+  },
+  {
+    name: '審查紀錄代寫：某軸回 null 時停下交人，不帶 record_envelopes、照舊列缺件',
+    fakes: { 'review:history': () => null },
+    expect: (r) => [
+      ...(r.out && r.out.halted && (r.out.missing || []).includes('review:history') ? [] : ['審查缺件要 halted 並列出 label']),
+      ...('record_envelopes' in (r.out || {}) ? ['缺件停下時不該帶 record_envelopes'] : []),
     ],
   },
   {
@@ -323,4 +355,66 @@ export default [
     args: { review_pack: '_runs/demo/build/t1/pack.md' },
     expect: (r) => Object.entries(r.prompts).filter(([, v]) => /審查資料包/.test(v)).map(([k]) => `${k} 不該引用別段的資料包`),
   },
+  // ── ci-tiers（TS-17、TS-18）：tier_demoted 非空時 tpm-reviewer 對每支降層測試回 tier:<測試鍵>，拿不準放重要層 ──
+  ...(() => {
+    const out = (r) => r.out || {}
+    const DEM = [{ test: 'it::a::t_fast', from: 'important', to: 'slow' }, { test: 'it::b::t_edge', from: 'important', to: 'slow' }, { test: 'it::c::t_none', from: 'important', to: 'slow' }]
+    const ev = (claim, result) => ({ claim, source: 'crates/x.rs', result })
+    const reviewer = (evidence) => (b) => ({ ...b, status: 'done', evidence })
+    return [
+      {
+        name: '分層降層：reviewer 對每支回 ok → 都同意、kept_important 空；派工單含核對分層與 tier:<測試鍵>',
+        args: { tier_demoted: DEM },
+        fakes: { 'review:tiers': reviewer(DEM.map((d) => ev(`tier:${d.test}`, 'ok：只測格式化'))) },
+        expect: (r) => {
+          const p = r.prompts['review:tiers'] || ''
+          const tr = out(r).tier_review || {}
+          return [
+            ...(/核對分層/.test(p) && DEM.every((d) => p.includes(d.test)) && /tier:<測試鍵>/.test(p) ? [] : ['派工單要有「核對分層」、每支測試鍵與 tier:<測試鍵>']),
+            ...(tr.accepted && tr.accepted.length === 3 && tr.kept_important && tr.kept_important.length === 0 ? [] : [`三支都該同意：${JSON.stringify(tr)}`]),
+          ]
+        },
+      },
+      {
+        name: '分層降層：reviewer 回拿不準（keep）或沒回某支 → 那些測試進 kept_important（重要層）',
+        args: { tier_demoted: DEM },
+        fakes: { 'review:tiers': reviewer([ev('tier:it::a::t_fast', 'ok：只測格式化'), ev('tier:it::b::t_edge', 'keep：拿不準邊界行為')]) },
+        expect: (r) => {
+          const tr = out(r).tier_review || {}
+          return [
+            ...(JSON.stringify(tr.accepted) === JSON.stringify(['it::a::t_fast']) ? [] : [`只有 t_fast 同意：${JSON.stringify(tr.accepted)}`]),
+            ...(JSON.stringify((tr.kept_important || []).slice().sort()) === JSON.stringify(['it::b::t_edge', 'it::c::t_none']) ? [] : [`拿不準與沒回的要進 kept_important：${JSON.stringify(tr.kept_important)}`]),
+          ]
+        },
+      },
+      {
+        name: '分層降層：result 不是以 ok 開頭（「不 ok」、空字串）→ 進 kept_important',
+        args: { tier_demoted: DEM.slice(0, 2) },
+        fakes: { 'review:tiers': reviewer([ev('tier:it::a::t_fast', '不 ok'), ev('tier:it::b::t_edge', '')]) },
+        expect: (r) => { const tr = out(r).tier_review || {}; return (tr.kept_important || []).length === 2 && (tr.accepted || []).length === 0 ? [] : [`兩支都要進 kept_important：${JSON.stringify(tr)}`] },
+      },
+      {
+        name: '分層降層：reviewer 缺件（throw）→ 全部進 kept_important、不 halted',
+        args: { tier_demoted: DEM },
+        fakes: { 'review:tiers': 'THROW' },
+        expect: (r) => { const tr = out(r).tier_review || {}; return [...((tr.kept_important || []).length === 3 ? [] : [`缺件要全部進 kept_important：${JSON.stringify(tr)}`]), ...(out(r).halted ? ['不該 halted'] : [])] },
+      },
+      {
+        name: '分層降層：reviewer 的 status 不是 done → 全部進 kept_important',
+        args: { tier_demoted: DEM },
+        fakes: { 'review:tiers': (b) => ({ ...b, status: 'needs_decision', evidence: DEM.map((d) => ev(`tier:${d.test}`, 'ok')) }) },
+        expect: (r) => { const tr = out(r).tier_review || {}; return (tr.kept_important || []).length === 3 ? [] : [`要全部進 kept_important：${JSON.stringify(tr)}`] },
+      },
+      {
+        name: '分層降層：測試鍵含反引號 → 不派 reviewer、直接進 kept_important',
+        args: { tier_demoted: [{ test: 'bad`name', from: 'important', to: 'slow' }] },
+        expect: (r) => { const tr = out(r).tier_review || {}; return [...((tr.kept_important || []).length === 1 ? [] : [`要進 kept_important：${JSON.stringify(tr)}`]), ...(r.labels.includes('review:tiers') ? ['沒有合格的測試鍵不該派 reviewer'] : [])] },
+      },
+      {
+        name: '分層降層：沒有 tier_demoted（空陣列）→ 不派 review:tiers、回傳沒有 tier_review、派工單沒有核對分層',
+        args: { tier_demoted: [] },
+        expect: (r) => [...(r.labels.includes('review:tiers') ? ['不該派 review:tiers'] : []), ...(out(r).tier_review !== undefined ? ['回傳不該有 tier_review'] : []), ...Object.entries(r.prompts).filter(([, v]) => /核對分層/.test(v)).map(([k]) => `${k} 不該出現核對分層`)],
+      },
+    ]
+  })(),
 ]

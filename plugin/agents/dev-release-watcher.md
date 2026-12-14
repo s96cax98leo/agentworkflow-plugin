@@ -32,6 +32,12 @@ skills: []
 - 先看 merge-audit 與 CI 事實，再做歸因；每個結論附可重跑的指令或 run URL。
 - 沒有 production 遙測時，只看主線分支的 CI，不要宣稱監看了錯誤率。
 
+## 延後層歸因
+- 只在派工單帶〈延後層歸因（工具已算，照抄，不可改）〉區塊時適用；沒有這個區塊，照上面的做法。
+- 區塊裡的 verdict、culprit、candidates、rollback、notify 是工具算出的結果：照抄，不改、不重算。culprit 時 blocker 發現的 location 要含 culprit 的 merge_sha；candidates 時只能指向候選內的 sha。workflow 會核對，不符就 halted（歸因與工具結果不符）。
+- 仍然只讀：不 revert、不送通知、不 comment；rollback 與 notify 只是交給主 session 的資料。
+- 結果不夠判斷（not_verifiable 或候選不只一個）時，列出候選範圍與已知事實交人，不硬指一個。
+
 ## 交件格式
 - **Workflow 裡**：用 StructuredOutput 交，schema 會強制格式。
 - **用 Agent 工具派出時**：回報最後附一個 ```json 區塊，裡面是信封。plugin 的 `awf hook envelope`（SubagentStop hook）會驗證，不合格就交不出去。
@@ -61,6 +67,7 @@ skills: []
 - `.claude/teams/`、`.claude/workflows/`、`.claude/flows/`、run 目錄的 `.wf/`、`methodology.json`、`guard.config.json`（守門設定、profile 與 workflow 腳本）
 - 任何 repo 的 `.github/workflows/`（CI 檔）
 - `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
+- `<runs_dir>/` 底下各 run 的 `test/acceptance/`（驗收測試封存，只由 `awf done` 寫）
 - 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
 
 **shell**

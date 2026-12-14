@@ -9,7 +9,54 @@ const halted = (label) => (r) => [
 ]
 const BLOCKER = { watch: ENV({ lens: 'post-merge', findings: [F('f1', 'blocker')] }), challenge: ENV({ verdicts: [{ target_id: 'f1', refuted: false, reason: 'ok' }] }) }
 
+// 延後層歸因（W-1、W-3、W-4；AC-3.15）：args.attribution 是工具算好的結果，派工單照抄、確定性核對 blocker 發現的 SHA、回傳逐字帶 attribution 與 notify
+const NOTIFY = { recipient: 'team lead', method: 'issue', message: '延後層 slow：culprit' }
+const ATT_CULPRIT = { v: 1, layer: 'slow', verdict: 'culprit', culprit: { seq: 2, merge_sha: 'abc1234' }, candidates: [], rollback: { target_sha: 'abc1234', command: 'git revert -m 1 abc1234', readonly: true }, notify: NOTIFY }
+const ATT_CANDS = { v: 1, layer: 'slow', verdict: 'candidates', culprit: null, candidates: ['abc1234', 'def5678'], rollback: null, notify: { ...NOTIFY, message: '延後層 slow：candidates' } }
+const WRITE_OK = ENV({ documents: [{ path: '/tmp/run/給決策者.md', kind: 'for_owner', audience: 'owner' }, { path: '/tmp/runs/auto-merge.freeze.json', kind: 'other', audience: 'agents', notes: 'freeze-flag' }], rule_check: 'pass' })
+const BLOCKER_AT = (location) => ({ watch: ENV({ lens: 'post-merge', findings: [{ ...F('f1', 'blocker'), location }] }), challenge: BLOCKER.challenge, write: WRITE_OK })
+const attScenarios = [
+  {
+    name: '延後層歸因：culprit 且發現的 SHA 相符 → watcher 與 writer 的派工單都有歸因區塊、回傳逐字帶 attribution 與 notify',
+    args: { attribution: ATT_CULPRIT }, fakes: BLOCKER_AT('abc1234 https://ci/1'),
+    expect: (r) => [
+      ...(r.out.halted ? [`不該 halted：${r.out.halt_reason}`] : []),
+      ...['watch', 'write'].flatMap((l) => (/## 延後層歸因（工具已算，照抄，不可改）/.test(r.prompts[l] || '') && /git revert -m 1 abc1234/.test(r.prompts[l] || '') ? [] : [`${l} 的派工單沒有歸因區塊`])),
+      ...(JSON.stringify(r.out.attribution) === JSON.stringify(ATT_CULPRIT) ? [] : ['回傳的 attribution 要和參數逐字相同']),
+      ...(JSON.stringify(r.out.notify) === JSON.stringify(NOTIFY) ? [] : ['回傳的 notify 要逐字取自參數']),
+    ],
+  },
+  {
+    name: '延後層歸因：culprit 但 blocker 發現的 SHA 不是 culprit → halted「歸因與工具結果不符」，不派 skeptic 與 writer，仍帶 notify',
+    args: { attribution: ATT_CULPRIT }, fakes: BLOCKER_AT('def5678 https://ci/1'),
+    expect: (r) => [
+      ...halted('歸因與工具結果不符')(r),
+      ...(r.labels.includes('challenge') || r.labels.includes('write') ? ['不符時不該再派 challenge／write'] : []),
+      ...(JSON.stringify(r.out.notify) === JSON.stringify(NOTIFY) ? [] : ['halted 時回傳也要帶 notify']),
+    ],
+  },
+  {
+    name: '延後層歸因：candidates 且發現的 SHA 在候選內 → 通過，notify 取自參數',
+    args: { attribution: ATT_CANDS }, fakes: BLOCKER_AT('def5678 https://ci/1'),
+    expect: (r) => [...(r.out.halted ? [`不該 halted：${r.out.halt_reason}`] : []), ...(JSON.stringify(r.out.notify) === JSON.stringify(ATT_CANDS.notify) ? [] : ['notify 要逐字取自參數'])],
+  },
+  {
+    name: '延後層歸因：candidates 但發現的 SHA 不在候選內 → halted「歸因與工具結果不符」',
+    args: { attribution: ATT_CANDS }, fakes: BLOCKER_AT('999aaaa https://ci/1'),
+    expect: halted('歸因與工具結果不符'),
+  },
+  {
+    name: '延後層歸因：沒給 attribution → 派工單沒有歸因區塊、回傳沒有 attribution 與 notify 鍵（逐字不變）',
+    fakes: BLOCKER_AT('abc1234 https://ci/1'),
+    expect: (r) => [
+      ...(['watch', 'write'].some((l) => /延後層歸因/.test(r.prompts[l] || '')) ? ['沒有 attribution 時派工單不該有歸因區塊'] : []),
+      ...('attribution' in r.out || 'notify' in r.out ? ['沒有 attribution 時回傳不該多鍵'] : []),
+    ],
+  },
+]
+
 export default [
+  ...attScenarios,
   { name: '缺件：watcher 沒交件', fakes: { watch: () => null }, expect: halted('watch') },
   {
     name: '缺件：skeptic 沒交件不能當成歸因全部成立',

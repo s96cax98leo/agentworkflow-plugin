@@ -49,6 +49,13 @@ skills: []
 
 硬規則：`.claude/teams/rules.md`（全部適用）；專案專屬規則見其中的〈專案規則〉段。
 
+## 分層
+派工單沒有〈分層〉時（沒有開啟測試分層），本節整節不適用，照其他段落做事。有〈分層〉時依序做：
+
+1. **標層級**：寫測試時，依派工單〈分層〉指定的標記方式標上層級（沿用專案原本的做法，由 profile 指定）。沒標層級的測試，工具一律算重要層。本角色主要做這一點。
+2. **照工具給的層跑**：只跑派工單列出的層與指令，不自行增減層；失敗的測試以 `FAILED: <完整測試名>` 一行一個回報。
+3. **核對分層**：回報時比對工具給的層與實際跑的測試是否一致；不一致（測試標錯層、或沒列在任何層）照實寫進執行紀錄，不自行改分層。
+
 ## 權限
 
 <!-- awf:permissions:begin -->
@@ -66,6 +73,7 @@ skills: []
 - `.claude/teams/`、`.claude/workflows/`、`.claude/flows/`、run 目錄的 `.wf/`、`methodology.json`、`guard.config.json`（守門設定、profile 與 workflow 腳本）
 - 任何 repo 的 `.github/workflows/`（CI 檔）
 - `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
+- `<runs_dir>/` 底下各 run 的 `test/acceptance/`（驗收測試封存，只由 `awf done` 寫）
 - 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
 
 **shell**

@@ -46,7 +46,7 @@ model: inherit
 | 模式 | 什麼時候 | 先查什麼 | 回報多給 |
 |---|---|---|---|
 | 診斷 | run 停住、halted、不知道下一步 | `awf save-run status <run> --json`、`awf watch --run <run> --once`、該段的結果檔與 `執行紀錄索引.md`、`接手摘要.md` | 卡在哪一段、原因（引用原文）、**下一個該下的指令**（由主對話或使用者執行）；不建議手改結果檔或腳本 |
-| 閘門摘要 | 人要核准某一段之前 | 該段結果檔的 `open_questions`、skeptic 與審查的發現、〈限制對照〉、和上一輪的差異 | 一頁：要人決定的問題（含各選項的後果）、被推翻或未解決的發現、這一輪改了什麼。**只整理，不寫「建議核准」或「建議退回」**。閘門動作帶 `plan_review` 時，把其中的 `unclear_signals` 原樣列進摘要（不改寫、不省略），仍然只整理、不寫建議 |
+| 閘門摘要 | 人要核准某一段之前 | 該段結果檔的 `open_questions`、skeptic 與審查的發現、〈限制對照〉、和上一輪的差異 | 一頁：要人決定的問題（含各選項的後果）、被推翻或未解決的發現、這一輪改了什麼。**只整理，不寫「建議核准」或「建議退回」**。閘門動作帶 `plan_review` 時，把其中的 `unclear_signals` 原樣列進摘要（不改寫、不省略），仍然只整理、不寫建議；deliver 閘門動作帶 `highlights.doc_fixes` 時，原樣列出筆數、位置與各項 |
 | 代決抽查 | 自動駕駛代決之後，使用者想抽查 | `awf save-run autopilot-log <runs_dir> [--limit N] [--json]`、各 run 結案摘要〈代決〉 | 被推翻的筆數與原因（引用原文）、各筆代決的依據；**不寫建議**（不建議核准、退回或重跑），不改檔、不觸發核准或重跑 |
 | 成本 | 想知道 token 與時間花在哪 | `awf cost --project <專案根> [--run-dir <run>] --json` | 依段、依角色的排行；輪數特別多的 agent；能省的地方（例：`models.mode`、沒用到的資料包） |
 | 交付盤點 | 交付文件齊不齊 | `awf deliverables status --json`、`awf deliverables check` | 表格：文件／小節、狀態（齊全、過期、缺原料、等人補）、修法指令 |

@@ -114,7 +114,7 @@
    "agents_plan_to_deliver": 12
   },
   "test-only": {
-   "agents_plan_to_deliver": 16
+   "agents_plan_to_deliver": 18
   },
   "perf": {
    "agents_plan_to_deliver": 28

@@ -17,7 +17,7 @@ This guide has two main parts: [Part 1: Installation](#part-1-installation) (ins
 | Part | Covers |
 |---|---|
 | [Part 1: Installation](#part-1-installation) | Requirements, installing the plugin, verifying, applying to a project, the setup interview, init options, updating and upgrading, uninstalling, Windows and other platforms |
-| [Part 2: Usage](#part-2-usage) | Entry points, developing a requirement, requirement types, gates and human decisions, autopilot, pushing and merging, closing and wrap-up, events, progress and cost, interruption and handoff, multi-requirement scheduling, knowledge base and graph, spec layer, deliverables, test exceptions and evidence, customizing the flow, adding your own agents, guards, site analysis and debates, other tools |
+| [Part 2: Usage](#part-2-usage) | Entry points, developing a requirement, requirement types, gates and human decisions, autopilot, pushing and merging, closing and wrap-up, events, progress and cost, interruption and handoff, multi-requirement scheduling, knowledge base and graph, spec layer, deliverables, test exceptions and evidence, test tiers and CI, customizing the flow, adding your own agents, guards, site analysis and debates, other tools |
 | [Quick reference](#quick-reference) | "I want to… / type this" table |
 | [Troubleshooting](#troubleshooting) | Symptoms and fixes |
 | [Further reading](#further-reading) | Detailed docs per topic |
@@ -314,7 +314,7 @@ Pushing, tagging, and `awf publish` always need a person. Autopilot decisions ar
 
 After deliver is approved, the main session asks whether to push to the fork and whether to open a PR, **and needs your consent each time** (earlier consent does not carry over). Once you agree it pushes with `awf publish`: before pushing it scans the diff for secrets and confirms every earlier gate is approved and the requirement-type back-check has no gaps. Agents cannot push or approve PRs.
 
-When the branch is behind the main branch, `sdlc-sync` uses `awf sync-branch` to decide how to catch up: leave it if already current, rebase if not pushed and no conflicts, merge the main branch if already pushed, and if there are conflicts open a transit branch from the main branch to resolve them and open a new PR replacing the old one. If the head changes, test always reruns.
+When the branch is behind the main branch, `sdlc-sync` uses `awf sync-branch` to decide how to catch up: leave it if already current, rebase if not pushed, no conflicts, and no merge commits on the branch (with merge commits it merges instead, since a rebase would replay conflicts already resolved), merge the main branch if already pushed, and if there are conflicts open a transit branch from the main branch to resolve them and open a new PR replacing the old one. If the head changes, test always reruns.
 
 There are three merge scenarios:
 
@@ -417,7 +417,19 @@ See [`docs/交付文件.md`](docs/交付文件.md).
 - **Evidence bound to a commit**: each acceptance criterion records the commit and tree it was verified on; previous evidence can be reused only if nothing changed outside the paths declared in the profile's `evidence.unaffected_paths`.
 - **CI tree check** (optional): with `evidence.ci_tree_check` on, bring CI results in before deliver with `awf next --ci-checks <file>`; if the tree CI tested differs from the tree being delivered, it goes to a person.
 
-### 16. Customizing the flow
+### 16. Test tiers and CI
+
+- **What tiers are**: split the project's tests into layers (for example core, extended, release). Each run runs only the important layers; the integration branch and the main line run the full set. Optional: with no setting, all output stays the same as before.
+- **How to set up**: the ci topic in `/agent-workflow:init-workflow` asks about tiers. For a project already initialized, `/agent-workflow:settings-missing` fills in just this question, or `awf init --reconfigure ci` asks the ci topic again. Five built-in templates (`single-full`, `fast-pr-full-queue`, `smoke-schedule`, `by-path`, `rollup`) to choose from; replace the commands with the project's actual test commands.
+- **Test stage**: the tool works out which layers to run from the changed files and risk paths; skips and reuses are recorded by the tool, and the gate summary lists what ran and what was skipped, with the reason. With `docs_only_rerun` on, a docs-only change reruns only the docs layer.
+- **CI files**: `awf ci render` without `--write` only prints the workflow; with tiers, each layer becomes a job plus one aggregate job (default name `ci-gate`). `--write` is done only by a person or the main session. `awf ci check --json` is read-only and reports the three switches.
+- **Quarantine** (`switches.quarantine`): only a person can put an unstable test into quarantine, with an owner, an expiry date, and a reason. A quarantine that expires without being released blocks policy approval.
+- **Acceptance tests as evidence** (`switches.acceptance_as_evidence`): acceptance tests may be kept out of the merge, archived in the run with a hash binding; `awf ci acceptance list` and `verify` are read-only.
+- **Late-layer failures**: when a scheduled or post-merge layer fails, `awf ci attribute` (read-only) bisects to the likely cause and proposes a `git revert` rollback; the tool does not run it.
+- **Rollback**: remove the tier settings from the profile's `ci` and run `awf ci render` again to return to the original behavior.
+- Details and field tables: [`docs/測試與CI分層.md`](docs/測試與CI分層.md) and [`docs/自訂與擴充.md`](docs/自訂與擴充.md).
+
+### 17. Customizing the flow
 
 Development practices and conventions all live in `.claude/teams/methodology.json` (the profile). Changes take effect from the next stage with no command to rerun. Common settings:
 
@@ -447,13 +459,13 @@ Development practices and conventions all live in `.claude/teams/methodology.jso
 
 The full field reference is in [`docs/自訂與擴充.md`](docs/自訂與擴充.md).
 
-### 17. Adding your own agents, turning lessons into rules
+### 18. Adding your own agents, turning lessons into rules
 
 - **Add your own agent**: `/agent-workflow:add-agent`. You can add your team's own review or research agents to any of plan, design, test, or deliver, dispatched in parallel with the built-in agents; it first registers in the guard config which read-only role's rules apply. build and merge are not open to extensions.
 - **Turn a lesson into a rule**: `/agent-workflow:correct`. Starting from a real mistake, it picks the highest feasible enforcement level (tooling, schema, hook, test, docs), proves the old mistake is now blocked, and maintains a "rule ↔ enforcement" table in the "Project rules" section of `rules.md`.
 - **Design system**: `/agent-workflow:design-system-template` is a template you copy into your project's own design-system skill; `awf tokens check` scans for hard-coded colors and `awf tokens verify` checks tokens match the source exactly.
 
-### 18. Guards (hooks)
+### 19. Guards (hooks)
 
 The plugin registers several hooks that check before an agent acts. They apply only to this plugin's agents; your own agents and the main session are unaffected by default.
 
@@ -470,12 +482,12 @@ The plugin registers several hooks that check before an agent acts. They apply o
 - If you push the main branch or merge PRs from the main session yourself: `awf init --target . --reconfigure main_session` relaxes the main session's restrictions (upstream repos are always blocked).
 - Hooks are only a local speed bump; the real trust boundary is GitHub's ruleset and required checks. See [`SECURITY.md`](SECURITY.md).
 
-### 19. Site analysis and option debates
+### 20. Site analysis and option debates
 
 - **Site analysis**: `/agent-workflow:site-report <URL>` sends 5 analysis agents in parallel (technical architecture, infrastructure, business model, performance, competitors), cross-checks their findings, and synthesizes a full report. You can also do one aspect only: `/agent-workflow:web-recon` (tech stack), `/agent-workflow:infra-forensics` (infrastructure), `/agent-workflow:bizmodel-teardown` (business model), `/agent-workflow:perf-audit` (performance), `/agent-workflow:competitive-intel` (competitors).
 - **Option debates**: `/agent-workflow:team-debate`. One agent owns each option and they challenge each other, ending in a comparison table; good for writing ADRs and trade-offs for decision makers.
 
-### 20. Other tools
+### 21. Other tools
 
 | Tool | Purpose |
 |---|---|
@@ -498,6 +510,7 @@ More usage in `/agent-workflow:awf` and [`plugin/skills/awf/reference/指令.md`
 | Work from a task sheet or brief | `/brief <brief file path or task ID>` |
 | Summarize a meeting transcript, handle upstream changes, requirement updates, decision rollout, review a PR | `/event <description>` (event type detected automatically) |
 | Test against the script before a demo and list what will break | `/demo-check <target environment or branch>` |
+| Split tests into tiers, make PRs faster, quarantine flaky tests | `/agent-workflow:init-workflow` (ci topic), or `/agent-workflow:settings-missing` |
 | See how far a run has got | `/agent-workflow:status` |
 | See tokens and time spent | `/agent-workflow:cost` |
 | List decisions recorded for this run | `awf save-run decisions <run dir>` (read-only) |
@@ -554,6 +567,7 @@ More usage in `/agent-workflow:awf` and [`plugin/skills/awf/reference/指令.md`
 | Dispatch prompt and delivery envelope format | [`docs/agent-協作規則.md`](docs/agent-協作規則.md) |
 | Auto-merge: lines of defense, pre-enable checklist | [`docs/自動合併信任模型.md`](docs/自動合併信任模型.md), [`docs/adr-agent-auto-merge.md`](docs/adr-agent-auto-merge.md) |
 | Deliverables | [`docs/交付文件.md`](docs/交付文件.md) |
+| Test tiers, CI templates, quarantine, late-layer attribution | [`docs/測試與CI分層.md`](docs/測試與CI分層.md) |
 | Progress, cost, notifications, multi-requirement scheduling, merge-queue view (`awf queue`) | [`docs/監控與整合.md`](docs/監控與整合.md) |
 | Knowledge graph and spec layer | [`docs/知識圖.md`](docs/知識圖.md), [`docs/規格層.md`](docs/規格層.md) |
 | Upgrading from 0.x to 1.0 | [`docs/升級到1.0.md`](docs/升級到1.0.md) |

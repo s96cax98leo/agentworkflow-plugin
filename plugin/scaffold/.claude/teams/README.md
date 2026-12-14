@@ -32,7 +32,7 @@
 | plan | `sdlc-plan` | 4 個 researcher 平行調研 → spec-author 寫 intent（需求能拆時附「範圍切分建議」）→ skeptic 挑錯 | 閘門：核准 intent |
 | design | `sdlc-design` | spec-author 出大綱（`plan-outline`）判斷規模。<br>・不拆：一人寫 spec、plan 與子任務。<br>・拆：每個子計劃一個 spec-author 平行規劃，寫在 `{{SPECS_DIR}}/<epic>/sub/<id>/`，再由一人彙整、核對介面與檔案所有權並 commit。<br>最後 skeptic 平行檢查一致性 | 閘門：核准 spec＋plan（要修改時跑 `sdlc-design-revise`） |
 | build | `sdlc-build` | 依 profile 決定先寫測試或後補測試。<br>子任務依相依分層，同一層各自開 worktree 平行實作，每層由 integrator 合併（有衝突走中轉分支） | 中斷（halted）時交人，用剩下的子任務（`remaining_subtasks`）重跑 |
-| sync | `sdlc-sync` | dev-integrator 用 `awf sync-branch` 讓分支跟上 base：已跟上不動；沒推送且沒衝突 rebase；已推送且沒衝突 merge base；有衝突從 base 開中轉分支解衝突（命名依 profile 的 `conventions.sync.transit_naming`），之後用 `awf publish --supersedes` 開 PR 取代原 PR。merge 因 PR 落後或衝突判 hold（`needs_sync`）後也跑這一段 | 中斷時交人；head 變了一律重跑 `sdlc-test`，之後各段用 `branch` 帶中轉分支名 |
+| sync | `sdlc-sync` | dev-integrator 用 `awf sync-branch` 讓分支跟上 base：已跟上不動；沒推送且沒衝突 rebase（分支含合併 commit 時改 merge，rebase 會重放已解過的衝突）；已推送且沒衝突 merge base；有衝突從 base 開中轉分支解衝突（命名依 profile 的 `conventions.sync.transit_naming`），之後用 `awf publish --supersedes` 開 PR 取代原 PR。merge 因 PR 落後或衝突判 hold（`needs_sync`）後也跑這一段 | 中斷時交人；head 變了一律重跑 `sdlc-test`，之後各段用 `branch` 帶中轉分支名 |
 | test | `sdlc-test` | verifier 逐條驗收並做反作弊檢查；有子計劃時每個子計劃一個 verifier，另加一個整合分片，平行驗證後由腳本確定性合併各分片結果，`verifier.md` 由工具端（`awf done`）產生。<br>設計審查、安全審查同時進行。<br>失敗就修正，最多 2 輪；失敗分散在多個子計劃時平行修正，再合併 | 閘門：確認驗證結果 |
 | deliver | `sdlc-deliver` | tpm-reviewer（deliver 模式）從四個面向審查，skeptic 逐則反駁，writer 寫 PR 說明草稿與執行紀錄 | 閘門：推送、開 PR 由決策者決定 |
 | merge | `sdlc-merge` | `auto_merge` 啟用時，merge-steward 對照需求與證據（綁審查時的 head，`reviewed_sha`），`awf merge-gate` 判定。<br>一致就合併；不一致就產出 followup 新需求並退回 PR；skeptic 缺件時 halted 交人 | 合併後跑 `event-post-merge` |

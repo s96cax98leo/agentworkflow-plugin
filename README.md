@@ -17,7 +17,7 @@ AgentWorkFlow 是一個 Claude Code plugin。裝好之後，你可以在自己�
 | 部分 | 內容 |
 |---|---|
 | [一、安裝](#一安裝) | 需求、安裝 plugin、確認裝好、套用到專案、套用時會問什麼、init 的選項、更新與升級、移除、Windows 與其他平台 |
-| [二、使用](#二使用) | 入口總覽、開發一個需求、需求類型、閘門與人的決定、自動駕駛、推送與合併、結案與收尾、事件處理、進度與成本、中斷與接手、多需求排程、知識庫與知識圖、規格層、交付文件、測試例外與驗收證據、自訂流程、加自己的 agent、守門、網站分析與方案辯論、其他工具 |
+| [二、使用](#二使用) | 入口總覽、開發一個需求、需求類型、閘門與人的決定、自動駕駛、推送與合併、結案與收尾、事件處理、進度與成本、中斷與接手、多需求排程、知識庫與知識圖、規格層、交付文件、測試例外與驗收證據、測試與 CI 分層、自訂流程、加自己的 agent、守門、網站分析與方案辯論、其他工具 |
 | [常見情境速查](#常見情境速查) | 「我想…打什麼」對照表 |
 | [疑難排解](#疑難排解) | 症狀與處理方式 |
 | [進一步閱讀](#進一步閱讀) | 各主題的詳細文件 |
@@ -314,7 +314,7 @@ modifier 疊在 recipe 上、只會加嚴：`ui`（一定做設計審查）、`s
 
 deliver 核准後，主 session 會問你要不要推到 fork、要不要開 PR，**每一次都要你當下同意**（之前的同意不延伸到下一次）。同意後它用 `awf publish` 推送：推之前會掃 diff 有沒有機敏值，並確認前面每個閘門都已核准、需求類型反查沒有缺口。agent 不能推送、也不能核准 PR。
 
-分支落後主線時，`sdlc-sync` 由 `awf sync-branch` 決定怎麼跟上：已跟上不動、沒推送且沒衝突就 rebase、已推送就 merge 主線、有衝突就從主線開中轉分支解衝突，再開新 PR 取代原 PR。head 變了一律重跑 test。
+分支落後主線時，`sdlc-sync` 由 `awf sync-branch` 決定怎麼跟上：已跟上不動、沒推送、沒衝突且分支沒有合併 commit 就 rebase（有合併 commit 改 merge，rebase 會重放已解過的衝突）、已推送就 merge 主線、有衝突就從主線開中轉分支解衝突，再開新 PR 取代原 PR。head 變了一律重跑 test。
 
 合併有三種情況：
 
@@ -417,7 +417,19 @@ deliver 核准後，主 session 會問你要不要推到 fork、要不要開 PR�
 - **驗收證據綁 commit**：每條驗收條件記下驗證時的 commit 與樹；profile 的 `evidence.unaffected_paths` 宣告的路徑以外沒變動時，才可以沿用上次的證據。
 - **CI 樹核對**（選填）：`evidence.ci_tree_check` 開啟後，deliver 前用 `awf next --ci-checks <檔>` 帶入 CI 結果，CI 測的樹和要交付的樹不同就交人。
 
-### 16. 自訂流程
+### 16. 測試與 CI 分層
+
+- **分層是什麼**：把專案的測試分成幾層（例如 core、extended、release），每個 run 只跑重要的層，整合分支與主線再跑全量。這是選填功能，沒設定時所有輸出與原本逐字相同。
+- **怎麼設定**：`/agent-workflow:init-workflow` 的 ci 主題會問分層；已 init 的專案用 `/agent-workflow:settings-missing` 只補這一題，或 `awf init --reconfigure ci` 重問 ci 主題。內建五個範本（`single-full`、`fast-pr-full-queue`、`smoke-schedule`、`by-path`、`rollup`）可選，指令要換成專案實際的測試指令。
+- **test 段**：工具依改動檔與風險路徑算要跑的層；略過與沿用由工具記錄，閘門摘要列出跑了哪些、略過哪些與理由。開啟 `docs_only_rerun` 時，只改文件的變更只重跑文件層。
+- **CI 檔**：`awf ci render` 不帶 `--write` 只乾跑、印出內容；有分層時每層一個 job，另有一個彙總 job（預設名稱 `ci-gate`）。`--write` 才寫檔，由人或主 session 做。`awf ci check --json` 唯讀，列出三個開關的狀態。
+- **隔離區**（`switches.quarantine`）：不穩定的測試只能由人放進隔離區，要附負責人、到期日與理由。過期而沒有解除的隔離，會讓政策核准被拒絕。
+- **驗收測試只當證據**（`switches.acceptance_as_evidence`）：驗收測試可以不合併，改封存在 run 裡並綁雜湊；`awf ci acceptance list` 與 `verify` 唯讀核對。
+- **延後層失敗**：排程或合併後的層失敗時，`awf ci attribute` 唯讀地二分找出可能的元凶，並提出 `git revert` 的回退方案，工具本身不執行。
+- **退回**：從 profile 的 `ci` 拿掉分層相關欄位，再跑一次 `awf ci render`，就回到原本的行為。
+- 細節與欄位表見 [`docs/測試與CI分層.md`](docs/測試與CI分層.md) 與 [`docs/自訂與擴充.md`](docs/自訂與擴充.md)。
+
+### 17. 自訂流程
 
 開發規範與慣例都在 `.claude/teams/methodology.json`（profile）。改了下一段開跑就生效，不用重跑任何指令。常用的設定：
 
@@ -447,13 +459,13 @@ deliver 核准後，主 session 會問你要不要推到 fork、要不要開 PR�
 
 完整欄位表見 [`docs/自訂與擴充.md`](docs/自訂與擴充.md)。
 
-### 17. 加自己的 agent、把教訓變規則
+### 18. 加自己的 agent、把教訓變規則
 
 - **加自己的 agent**：`/agent-workflow:add-agent`。可以把團隊自己的審查或調研 agent 加進 plan、design、test、deliver 任一段，和內建 agent 平行派出；它會先在守門設定登記要套用哪個唯讀角色的規則。build 與 merge 段不開放。
 - **把教訓變規則**：`/agent-workflow:correct`。從一次真實的錯誤出發，選最高可行的強制層級（工具、schema、hook、測試、文件），用舊錯誤證明擋得住，並在 `rules.md`〈專案規則〉維護「規則 ↔ 強制方式」對照表。
 - **設計系統**：`/agent-workflow:design-system-template` 是範本，複製成專案自己的設計系統 skill；`awf tokens check` 掃寫死的色碼、`awf tokens verify` 核對 tokens 和正本一字不差。
 
-### 18. 守門（hook）
+### 19. 守門（hook）
 
 plugin 註冊了幾個 hook，在 agent 動手前檢查。它只套用在這個 plugin 的 agent，你自己的 agent 與主 session 預設不受影響。
 
@@ -470,12 +482,12 @@ plugin 註冊了幾個 hook，在 agent 動手前檢查。它只套用在這個 
 - 主 session 要 push 主線或合併 PR：`awf init --target . --reconfigure main_session` 放寬主 session 的限制（上游 repo 一律擋）。
 - hook 只是本機的減速帶，真正的信任邊界在 GitHub 的 ruleset 與 required check。見 [`SECURITY.md`](SECURITY.md)。
 
-### 19. 網站分析與方案辯論
+### 20. 網站分析與方案辯論
 
 - **網站分析**：`/agent-workflow:site-report <網址>` 派 5 個分析 agent 平行作業（技術架構、基礎設施、商業模式、效能、競品），交叉驗證後合成總報告。也可以只做一面：`/agent-workflow:web-recon`（技術棧）、`/agent-workflow:infra-forensics`（基礎設施）、`/agent-workflow:bizmodel-teardown`（商業模式）、`/agent-workflow:perf-audit`（效能）、`/agent-workflow:competitive-intel`（競品）。
 - **方案辯論**：`/agent-workflow:team-debate`。每個方案一位 agent 負責並互相挑戰，最後彙整成比較表；適合寫 ADR、做給決策者的取捨。
 
-### 20. 其他工具
+### 21. 其他工具
 
 | 工具 | 用途 |
 |---|---|
@@ -498,6 +510,7 @@ plugin 註冊了幾個 hook，在 agent 動手前檢查。它只套用在這個 
 | 照一份任務單或簡報做 | `/brief <簡報檔路徑或任務編號>` |
 | 整理會議逐字稿、處理上游變動、需求更新、決策落地、審 PR | `/event <描述>`（自動判斷事件類型） |
 | demo 前照腳本實測、列出會出包的地方 | `/demo-check <目標環境或分支>` |
+| 把測試分層、讓 PR 跑快一點、隔離不穩定的測試 | `/agent-workflow:init-workflow`（ci 主題），或 `/agent-workflow:settings-missing` |
 | 看 run 跑到哪 | `/agent-workflow:status` |
 | 看花了多少 token 與時間 | `/agent-workflow:cost` |
 | 列出這個 run 記過的決定 | `awf save-run decisions <run 目錄>`（唯讀） |
@@ -554,6 +567,7 @@ plugin 註冊了幾個 hook，在 agent 動手前檢查。它只套用在這個 
 | 派工單與交件信封格式 | [`docs/agent-協作規則.md`](docs/agent-協作規則.md) |
 | 自動合併：防線、啟用前檢查清單 | [`docs/自動合併信任模型.md`](docs/自動合併信任模型.md)、[`docs/adr-agent-auto-merge.md`](docs/adr-agent-auto-merge.md) |
 | 交付文件 | [`docs/交付文件.md`](docs/交付文件.md) |
+| 測試分層、CI 範本、隔離區、延後層歸因 | [`docs/測試與CI分層.md`](docs/測試與CI分層.md) |
 | 進度、成本、通知、多需求排程、合併佇列視圖（`awf queue`） | [`docs/監控與整合.md`](docs/監控與整合.md) |
 | 知識圖與規格層 | [`docs/知識圖.md`](docs/知識圖.md)、[`docs/規格層.md`](docs/規格層.md) |
 | 從 0.x 升級到 1.0 | [`docs/升級到1.0.md`](docs/升級到1.0.md) |
