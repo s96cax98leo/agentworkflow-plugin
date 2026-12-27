@@ -72,6 +72,7 @@ sdlc-plan 沒帶 recipe 時第一步派你判斷需求類型，只建議、不�
 - 任何 repo 的 `.github/workflows/`（CI 檔）
 - `<runs_dir>/` 底下的 `run.json`、`<段>.json`、context.md、pack.md、決策記憶、結案摘要、`archive/`、program.json（閘門資料與共用背景）
 - `<runs_dir>/` 底下各 run 的 `test/acceptance/`（驗收測試封存，只由 `awf done` 寫）
+- `<runs_dir>/` 底下各 run 的 `.codex/`（用 Codex 執行的紀錄，只由 `awf codex run` 寫）
 - 稽核紀錄、凍結檔、知識圖（graph.db 與 vault）、`knowledge.repos` 列的 repo、`~/.claude/projects/`
 
 **shell**

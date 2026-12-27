@@ -33,7 +33,8 @@ This guide has two main parts: [Part 1: Installation](#part-1-installation) (ins
 - **Operating system**: the bundled `awf` binary is currently **macOS arm64 (Apple Silicon) only**. Linux, Windows, and Intel Macs are not supported yet; a later release will add them.
 - **git**: required.
 - **gh** (GitHub CLI): needed to open PRs after pushing, merge, and read CI status; you can skip it if you only go up to deliver.
-- **Node.js 18 or later**: only needed to dry-run workflow scripts; not used in normal operation.
+- **Node.js 18 or later**: needed to dry-run workflow scripts or to run stages with Codex; not used in normal operation.
+- **Codex CLI** (optional): only needed to run SDLC stages with Codex; see [`docs/用Codex執行.md`](docs/用Codex執行.md).
 
 No Python and no extra packages are needed.
 
@@ -501,6 +502,10 @@ The plugin registers several hooks that check before an agent acts. They apply o
 More usage in `/agent-workflow:awf` and [`plugin/skills/awf/reference/指令.md`](plugin/skills/awf/reference/指令.md).
 
 ---
+
+### 22. Running with Codex (optional)
+
+The stages from plan to deliver can be run with the Codex CLI instead: `awf next` → `awf codex run --run <run>` → `awf done` → human approval. Set `models.codex` in the profile first. A stage run with Codex is always approved by a human; events, merge, custom stages, custom scripts, and Windows are not supported. Running with Codex sends repo content to OpenAI. Installation, settings, limits, and guards are described in [`docs/用Codex執行.md`](docs/用Codex執行.md) (Traditional Chinese).
 
 ## Quick reference
 

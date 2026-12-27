@@ -28,6 +28,7 @@ argument-hint: <想做的事，或子指令名>
 | 產生 workflow 腳本來看 | `awf render` | 輸出目錄 | 你 |
 | 換 session 或換人接手 | `awf handoff` | 接手摘要 | 你 |
 | 列出疑似中斷的 run、預測重跑會怎麼做 | `awf recover` | —（唯讀） | 你；只列、不重跑，要不要重跑由人決定 |
+| 用 Codex CLI 跑 `awf next` 排好的內建段 | `awf codex run` | workflow 紀錄、執行紀錄、分支與 worktree | 使用者要用 Codex 時你跑；`--allow-user-hooks` 只有使用者明確同意才加 |
 | 看進度 | `awf watch --once`、`awf statusline` | 進度事件 | 你 |
 | 存結果、升級 recipe、結案、放棄、記決定 | `awf save-run` | run 目錄 | `stage`、`status`、`archive`、`autopilot-log`、`decisions`、`events-check` 你；`approve`、`decide`、`escalate`、`close`、`abandon`（`close`／`abandon` 可加 `--no-kg`）、`complete-halted`、`pr-merged`（人在 GitHub 合併 PR 後確認）**人** |
 | 收尾清單（merge 之後的 closeout）與衍生工作帳本 | `awf save-run closeout-status`、`closeout-run`、`closeout-done`、`ledger-list`、`ledger-set`、`ledger-dup`、`ledger-collect` | 完成紀錄、帳本（`<runs_dir>/derived-ledger.jsonl`） | `closeout-status`、`ledger-list`、`ledger-collect` 你；`closeout-run` 有 check 的你、沒有 check 的 **人**（`--by`）；`closeout-done`、`ledger-set`、`ledger-dup` **人**（`--by` 填使用者本人，不能是 policy／autopilot） |

@@ -69,6 +69,22 @@
 - 本機的閘門不拿「目前目錄」當專案：專案根是 `--project-dir`、`CLAUDE_PROJECT_DIR`，或從目前目錄往上找到的最外層 `.claude/teams/VERSION`，找不到就報錯。在 PR 的 checkout 裡執行，裡面自帶的 `.claude/teams/`（設定、schema、profile）不會被採用。
 - 發現 hook 該擋而沒擋的**直接寫法**，仍然歡迎照上面的方式回報。
 
+### 用 Codex 執行時的守門
+
+`awf codex run` 用 Codex CLI 跑 SDLC 的段，守門由 `awf hook codex` 負責；任何不確定都擋。它和 Claude Code 端一樣是 client 端的減速帶，**不是信任邊界**；Codex 的主對話不受它保護。
+
+- **為什麼帶 `--dangerously-bypass-hook-trust`**：沒被信任的 hook 會被 Codex 默默略過。帶這個旗標的同時，每次開跑前實際叫 Codex 嘗試被禁止的動作，確認不了就拒絕開跑；每次呼叫另帶 `--ignore-user-config`。
+- **這個旗標的風險**：專案 `.codex` 的 hook 也會不經信任就執行，所以偵測到專案 `.codex` 帶 hook 或有允許清單以外的設定時拒絕開跑。使用者層 `hooks.json` 帶 hook 時預設拒絕；`--allow-user-hooks` 放行的 hook 不受守門。
+- 不使用 `--dangerously-bypass-approvals-and-sandbox` 與 `danger-full-access`。沙箱限制寫入、不開網路，但不擋讀檔。
+- **`.git` 開放寫入**：寫程式的 agent 要能 commit。守門擋下對 `.git` 的 `config`、`hooks`、`info` 的讀寫；執行器另在派工前後比對，有變就停下、不採用結果。比對是事後的，改動要由人清掉。最後一次比對之前，會先終止 agent 留下的背景行程；`awf` 自己被強制結束時來不及做。
+- **run 目錄裡的 symlink**：agent 在沙箱裡放得了指向專案外的 symlink。執行器寫檔時不跟隨它；run 目錄或規格目錄有 symlink 時拒絕開跑，或停下、不採用結果。
+- **`awf` 自己的檔**：專案的 `.claude/`（守門設定、profile 的檢查指令）、這個 run 的 `run.json`、段結果與 `.wf/` 腳本、其他 run、知識庫目錄，之後會在沙箱外執行或採信。沙箱把它們設成唯讀，每次開跑前實際試寫一次，擋不住就拒絕開跑；執行器另在派工前後比對設定、這個 run 的狀態與腳本，有變就停下、不採用結果。停下時先還原列出的檔，再跑任何 `awf` 指令。
+- **分支裡的程式會在沙箱外執行**：profile 的 `constraints[].check` 由 `awf done` 在 epic worktree 跑，跑到的是 agent 寫的程式（和用 Claude Code 執行時一樣）。不能接受的話，不要設 `check`，或只在 CI 跑。
+- 萬用字元拼出的機敏檔名、遞迴搜尋、執行既有腳本間接做事擋不住。
+- 用 Codex 跑的段一律由人核准。
+
+細節見 [`docs/用Codex執行.md`](docs/用Codex執行.md)。
+
 ### 閘門紀錄的「誰核准」靠主 session 照實填
 
 `awf approve --by <誰>` 的值由呼叫的人（通常是主 session）給，工具分不出是人在打字還是模型代決。主 session 也能直接改 run.json（team agent 不能，hook 會擋）。所以：

@@ -2,6 +2,30 @@
 
 這裡只記使用者看得到的行為與升級步驟。
 
+## [1.2.16] - 2026-12-27
+
+### 升級
+
+- `claude plugin update agent-workflow@agentworkflow`，再輸入 `/reload-plugins`；已套用的專案在根目錄跑 `awf init --target . --upgrade`（schema 有新欄位）。沒有破壞性變更。
+- 不用 Codex 的人什麼都不必改：workflow 腳本、派工單與判定都不變，也不需要安裝 `codex`。
+
+### 新增
+
+- **用 Codex 執行（選用）**：`awf codex run --run <run>` 用 Codex CLI 跑 `awf next` 排好的段，取代「執行 Workflow」那一步；`awf next`、`awf done` 與人核准照舊。支援 plan、design（含修正輪）、build、sync、test、deliver；merge、事件、自訂段與自訂腳本、Windows 不支援。
+  - 需要 `codex-cli` 0.171.0-alpha.13 以上與 Node.js，並在開發規範 profile 設 `models.codex` 的三個等級。併發與逾時可以用 `limits.codex` 調整。
+  - 每次開跑前會實際測試守門有沒有生效，確認不了就拒絕開跑。
+  - 用 Codex 跑的段一律由人核准，不能政策核准，也不能由自動駕駛代決；用 Codex 寫過程式後，涵蓋它的測試閘門也由人核准。
+  - 設定、用法與限制見 `docs/用Codex執行.md`。
+
+### 資料外送
+
+- 用 Codex 跑會把 repo 內容（agent 讀到的片段、派工單、指令輸出）送給 OpenAI。用量不小：實測很小的需求，一段約 19–199 萬輸入 token（約 8 成是快取），需求越大用得越多。開始前先看 `docs/用Codex執行.md`〈資料外送〉。
+
+### 已知限制
+
+- 最後一輪安全修正之後的版本，sync、test、deliver 段還沒用真的 Codex 重跑：修正前的版本七段都實跑過，修正後由自動測試與沙箱實測涵蓋。
+- 只在 macOS 上用真的 Codex 驗證過。
+
 ## [1.2.15] - 2026-12-14
 
 ### 升級

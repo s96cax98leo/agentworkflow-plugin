@@ -118,6 +118,7 @@
       "description": "選填：模型分級。AI（triage）建議各角色用哪個等級，工具守下限、只會往上調。省略或 mode=inherit 時全部沿用主對話模型",
       "additionalProperties": false,
       "properties": {
+        "codex": {"type": "object", "description": "選填：用 Codex 執行（awf codex run）時各等級對應的 Codex 模型名。三個等級都要設才能開跑；沒有預設值，也不能寫 inherit", "additionalProperties": false, "properties": {"light": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"}, "standard": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"}, "strong": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"}}},
         "mode": {"type": "string", "enum": ["auto", "fixed", "inherit"], "description": "auto＝採 AI 建議（不低於下限）；fixed＝只用 defaults；inherit＝不指定模型"},
         "tiers": {
           "type": "object",
@@ -134,6 +135,7 @@
       "description": "選填：讀取與擴散的上限。要不要啟用、門檻多少由使用者決定：mode 寫 enforce 或 warn 才啟用讀取上限，沒寫 mode 或省略整段都不限制讀取",
       "additionalProperties": false,
       "properties": {
+        "codex": {"type": "object", "description": "選填：用 Codex 執行時的併發與逾時。沒寫或不在範圍內的那一項用預設", "additionalProperties": false, "properties": {"max_parallel": {"type": "integer", "minimum": 1, "maximum": 16, "description": "同時最多幾個 codex（沒寫用 3）"}, "agent_timeout_seconds": {"type": "integer", "minimum": 60, "maximum": 7200, "description": "每次派工的逾時秒數，套用到所有段（沒寫時 plan、design、deliver 為 900，build、sync、test 為 1800）"}, "stage_timeout_seconds": {"type": "object", "description": "個別段的逾時秒數，優先於 agent_timeout_seconds", "additionalProperties": false, "properties": {"plan": {"type": "integer", "minimum": 60, "maximum": 7200}, "design": {"type": "integer", "minimum": 60, "maximum": 7200}, "build": {"type": "integer", "minimum": 60, "maximum": 7200}, "sync": {"type": "integer", "minimum": 60, "maximum": 7200}, "test": {"type": "integer", "minimum": 60, "maximum": 7200}, "deliver": {"type": "integer", "minimum": 60, "maximum": 7200}, "merge": {"type": "integer", "minimum": 60, "maximum": 7200}}}}},
         "mode": {"type": "string", "enum": ["enforce", "warn", "off"], "description": "enforce＝擋；warn＝只記錄本來會擋的（先觀察用）；off 或不寫＝不啟用"},
         "whole_file_lines": {"type": "integer", "minimum": 0, "description": "一次 Read 最多讀幾行；超過要帶 offset／limit 分段讀。0＝不限"},
         "read_budget": {

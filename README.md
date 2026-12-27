@@ -33,7 +33,8 @@ AgentWorkFlow 是一個 Claude Code plugin。裝好之後，你可以在自己�
 - **作業系統**：plugin 內附的執行檔 `awf` 目前只有 **macOS arm64（Apple Silicon）**。Linux、Windows 與 Intel Mac 目前還不能用，之後的版本補上。
 - **git**：必要。
 - **gh**（GitHub CLI）：推送後開 PR、合併、讀 CI 狀態時需要；只做到 deliver 之前可以先不裝。
-- **Node.js 18 以上**：只有乾跑驗證 workflow 腳本時需要，平常用不到。
+- **Node.js 18 以上**：乾跑驗證 workflow 腳本、或用 Codex 執行時需要，平常用不到。
+- **Codex CLI**（選用）：想用 Codex 跑 SDLC 的段時才需要，見 [`docs/用Codex執行.md`](docs/用Codex執行.md)。
 
 不需要 Python，也不用另外裝套件。
 
@@ -501,6 +502,10 @@ plugin 註冊了幾個 hook，在 agent 動手前檢查。它只套用在這個 
 更多寫法見 `/agent-workflow:awf` 與 [`plugin/skills/awf/reference/指令.md`](plugin/skills/awf/reference/指令.md)。
 
 ---
+
+### 22. 用 Codex 執行（選用）
+
+plan 到 deliver 的段可以改用 Codex CLI 跑：`awf next` → `awf codex run --run <run>` → `awf done` → 人核准。先在 profile 設 `models.codex`。用 Codex 跑的段一律由人核准；事件、merge、自訂段、自訂腳本與 Windows 不支援。用 Codex 跑會把 repo 內容送給 OpenAI。安裝、設定、限制與守門見 [`docs/用Codex執行.md`](docs/用Codex執行.md)。
 
 ## 常見情境速查
 
